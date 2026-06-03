@@ -14,8 +14,31 @@ export interface Producto {
   margenDinero?: number;
   margenPorcentaje?: number;
   stock: number;
+  /** Umbral de alerta; 0 = monitoreo desactivado. */
+  stockMinimo: number;
+  /** Calculado en backend cuando stock <= stockMinimo y umbral > 0. */
+  bajo_stock: boolean;
+  /** Calculado en backend cuando stock <= 0. */
+  agotado: boolean;
   imagenUrl: string;
   esInsumo: boolean;
+}
+
+/** Payload reducido del endpoint GET /productos/bajo-stock. */
+export interface ProductoAlertaStock {
+  id: number;
+  nombre: string;
+  categoria: string;
+  stock: number;
+  stockMinimo: number;
+  bajo_stock: boolean;
+  agotado: boolean;
+}
+
+/** Respuesta JSON de GET /api/productos/bajo-stock. */
+export interface RespuestaBajoStockApi {
+  total: number;
+  productos: ProductoDesdeApi[];
 }
 
 /**
@@ -37,6 +60,10 @@ export interface ProductoDesdeApi {
   margenPorcentaje?: number;
   margen_porcentaje?: number;
   stock?: number;
+  stock_minimo?: number;
+  stockMinimo?: number;
+  bajo_stock?: boolean;
+  agotado?: boolean;
   imagenUrl?: string;
   esInsumo?: boolean;
 }

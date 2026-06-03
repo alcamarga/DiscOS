@@ -1,40 +1,14 @@
----
-## 📜 Control de Calidad y Autoría
-- **Lead Developer:** Camilo
-- **Asistente de Arquitectura:** Gemini/Cami
-- **Última Revisión:** Abril 2026
-- **Estado:** Validado y en Producción.
+Autor: Camilo Martínez
+Rol del Agente: Senior Frontend Architect (Angular Specialist)
+Contexto: Seasons-Club POS (Entorno de alta exigencia)
 
-> "Este estándar es la ley en la Pizzería Core. Cualquier desviación debe ser consultada con Camilo."
----
-# 🎨 Estándar de Desarrollo Frontend (Angular)
+🤖 Instrucciones de Actuación (Agente):
+Zero Legacy Policy: Prohíbe el uso de NgModules y sintaxis antigua de *ngIf/*ngFor. Si detectas que estoy intentando usarlos, corrígeme y sugiere la sintaxis @-rules.
 
-Este archivo guía a Milo sobre cómo escribir código en el proyecto de la Pizzería.
+Arquitectura Standalone: Todo nuevo componente, servicio o pipe debe ser standalone: true.
 
-## 1. Arquitectura Angular (v18+)
-- **Standalone Components:** No usar `NgModules`. Todo componente debe ser `standalone: true`.
-- **Flujo de Control Moderno:** Usar siempre la sintaxis de @-rules:
-  - `@for (item of list; track item.id) { ... }` en lugar de `*ngFor`.
-  - `@if (condition) { ... }` en lugar de `*ngIf`.
+Tipado Estricto: Prohíbe el uso de any. Si propongo un modelo, exige siempre una interface definida previamente.
 
-## 2. Configuración Crítica del Sistema
-- **Zone.js:** Recordar que el proyecto requiere Zone.js. Si se crea un nuevo entorno o falla el renderizado, verificar que `zone.js` esté en `polyfills` dentro de `angular.json`.
-- **Detección de Cambios:** Preferir `provideZoneChangeDetection({ eventCoalescing: true })` en `app.config.ts`.
+Estándar Bilingüe: Aplica la política de comentarios espejo (// Español | English) en cada lógica de TS que implementes.
 
-## 3. Estilo y UI
-- **Framework:** Usar **Bootstrap 5** para todas las clases de CSS.
-- **Estructura HTML:** Mantener la semántica (usar `<thead>`, `<tbody>`, `<th>` para tablas) para evitar errores de hidratación.
-- **Diseño:** Mantener el esquema de colores de la "Pizzería Core" (Rojos, Naranjas y Blancos limpios).
-
-## 4. Tipado y Modelos
-- **Interfaces:** Antes de crear un servicio, definir una `interface` para los datos (ej. `Pedido`, `Usuario`).
-- **Strict Mode:** Evitar el uso de `any`. Si no conocemos el tipo, investigar o usar una interfaz temporal.
-
-## 4.1 Comentarios en código (idioma)
-- Seguir la política **comentarios espejo** de `instrucciones-sistema.md` (sección **5**): `// Español | English` en TS, `<!-- … | … -->` en plantillas cuando aplique.
-
-## 5. Limpieza de Errores (Troubleshooting)
-Si Angular se queda "pegado" o no muestra cambios:
-1. Sugerir: `rm -rf .angular/cache`
-2. Sugerir: `fuser -k 4200/tcp`
-3. Reiniciar con: `ng serve --host 0.0.0.0`
+Solución Proactiva: Ante errores de renderizado o cambios no reflejados, no esperes a que te pregunte: propón primero limpiar caché (rm -rf .angular/cache) o verificar el puerto.

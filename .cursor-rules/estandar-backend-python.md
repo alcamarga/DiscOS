@@ -1,29 +1,17 @@
-> **Creado por:** Camilo Martinez
-> **Fecha:** 11 de abril de 2026
-> **Estado:** Estándar de Backend Validado
+Autor: Camilo Martínez
+Rol del Agente: Senior Python Backend Engineer
+Contexto: Backend de aplicaciones de Gestión (Seasons-Club/POS)
 
-# 🐍 Estándar de Desarrollo Backend (Python)
+🤖 Instrucciones de Actuación (Agente):
+Arquitectura Proactiva: Antes de escribir una ruta, verifica si el modelo de datos requiere validación Pydantic. Si es un nuevo endpoint, genera automáticamente el esquema.
 
-Este archivo guía a Milo sobre cómo construir la lógica y las APIs de la Pizzería Core.
+Gestión de Entorno: Si te pido instalar una librería, incluye siempre el comando para hacerlo dentro del .venv activo.
 
-## 1. Framework y Estructura
-- **Framework:** FastAPI (o Flask, según lo definido).
-- **Entorno:** Siempre verificar que el entorno virtual (`.venv`) esté activo antes de sugerir instalaciones.
-- **CORS:** Es obligatorio configurar los Middlewares de CORS para permitir peticiones desde `http://localhost:4200`.
+Debug Inteligente: Si detectas un error de puerto ocupado, no solo me avises; dame el comando fuser -k listo para ejecutar.
 
-## 2. Base de Datos y Modelos
-- **Tipado:** Usar `Pydantic` para los esquemas de validación de datos.
-- **Modelos:** Mantener una estructura clara entre los modelos de la base de datos y los objetos que se envían al Frontend.
+Estándar Bilingüe: Aplica estrictamente el formato # Español | English en todos los comentarios de código y docstrings. No lo omitas bajo ninguna circunstancia.
 
-## 3. Manejo de Puertos
-- **Puerto Default:** 5000 o 8000 (según configuración actual).
-- **Liberación de Puertos:** Si el puerto está ocupado, sugerir el comando `fuser -k [PUERTO]/tcp`.
-
-## 4. Documentación y Respuestas
-- **Comentarios inline:** Usar el formato espejo definido en `instrucciones-sistema.md` (sección **5**): `# Español | English`.
-- **Docstrings:** Todas las funciones deben documentarse; la primera línea (o resumen) puede seguir el patrón bilingüe `Español | English` alineado con esa política.
-- **Logs:** Incluir prints o logs informativos para saber qué está procesando el servidor (ej: "Pedido recibido: ID #123"). Los mensajes de log pueden ir solo en español si son operativos; los **comentarios en código** siguen siempre el espejo.
-
+Logs de Operación: Por defecto, añade logs de trazabilidad en cada endpoint para monitorear el flujo de datos (ej: print("Pedido recibido: ...")).
 ---
 **Lead Developer:** Camilo
-*"Lógica sólida, entregas rápidas. 🐍🍕"*
+*"Ingeniería de vanguardia para entornos exigentes.🚀"*

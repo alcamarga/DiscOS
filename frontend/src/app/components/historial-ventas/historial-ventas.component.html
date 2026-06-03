@@ -71,7 +71,7 @@
               <td colspan="7">
                 <div class="detalle-articulos">
                   <strong>Artículos facturados</strong>
-                  <ul *ngIf="v.articulos?.length; else sinArticulos">
+                  <ul *ngIf="v.articulos.length; else sinArticulos">
                     <li *ngFor="let a of v.articulos">
                       {{ a.cantidad }}x {{ a.nombre }} — ${{ (a.precio * a.cantidad) | number:'1.0-0' }}
                     </li>

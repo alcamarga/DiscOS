@@ -25,3 +25,19 @@ def ensure_producto_costo_unitario() -> None:
         'ALTER TABLE producto ALTER COLUMN costo_unitario SET NOT NULL'
     ))
     db.session.commit()
+
+
+def ensure_producto_stock_minimo() -> None:
+    """Añade stock_minimo (0 = monitoreo off) si falta. | Add stock_minimo column if missing."""
+    inspector = inspect(db.engine)
+    if 'producto' not in inspector.get_table_names():
+        return
+
+    columnas = {col['name'] for col in inspector.get_columns('producto')}
+    if 'stock_minimo' in columnas:
+        return
+
+    db.session.execute(text(
+        'ALTER TABLE producto ADD COLUMN stock_minimo INTEGER NOT NULL DEFAULT 0'
+    ))
+    db.session.commit()

@@ -33,6 +33,11 @@
             <input type="number" formControlName="stock" min="0" />
         </label>
 
+        <label>Stock mínimo (alerta)
+            <input type="number" formControlName="stockMinimo" min="0" />
+            <small class="hint-umbral">0 = monitoreo desactivado · 0 = monitoring off</small>
+        </label>
+
         <div class="modal-actions">
             <button type="button" class="btn-cancelar" (click)="onCancel()">Cancelar</button>
             <button type="submit" class="btn-guardar" [disabled]="form.invalid">Guardar</button>

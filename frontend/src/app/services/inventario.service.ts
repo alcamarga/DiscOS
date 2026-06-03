@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, Subject, of } from 'rxjs';
 import { catchError, map, tap } from 'rxjs/operators';
-import { Producto, ProductoDesdeApi } from '../models/producto.model';
+import { Producto, ProductoAlertaStock, ProductoDesdeApi, RespuestaBajoStockApi } from '../models/producto.model';
 import { ordenarProductosPorCategoria } from '../utils/orden-productos.util';
 import { environment } from '../../environments/environment';
 
@@ -98,6 +98,8 @@ export class InventarioService {
       nombre: producto.nombre,
       categoria: producto.categoria,
       stock: Number(producto.stock ?? 0),
+      stock_minimo: Number(producto.stockMinimo ?? 0),
+      stockMinimo: Number(producto.stockMinimo ?? 0),
       esInsumo: Boolean(producto.esInsumo ?? false),
       imagenUrl,
       costo_unitario: costo,
@@ -111,13 +113,13 @@ export class InventarioService {
   /** Initialise a set of mock products for development/testing. */
   private initializeMockData(): void {
     this.products = [
-      { id: 1, nombre: 'Cerveza Corona Extra', categoria: 'Cervezas', precioCompra: 5000, precioVenta: 12000, stock: 120, imagenUrl: 'assets/productos/cerveza-corona.png', esInsumo: false },
-      { id: 2, nombre: 'Cerveza Club Colombia Dorada', categoria: 'Cervezas', precioCompra: 5000, precioVenta: 8000, stock: 150, imagenUrl: 'assets/productos/cerveza-club-colombia.png', esInsumo: false },
-      { id: 3, nombre: 'Margarita Classic', categoria: 'Cocteles', precioCompra: 15000, precioVenta: 28000, stock: 80, imagenUrl: 'assets/productos/margarita.png', esInsumo: false },
-      { id: 4, nombre: 'Mojito Cubano', categoria: 'Cocteles', precioCompra: 15000, precioVenta: 26000, stock: 95, imagenUrl: 'assets/productos/mojito.png', esInsumo: false },
-      { id: 5, nombre: 'Limón Tahití (Kg)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 15, imagenUrl: 'assets/productos/limon.png', esInsumo: true },
-      { id: 6, nombre: 'Hojas de Menta (Gramos)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 500, imagenUrl: 'assets/productos/menta.png', esInsumo: true },
-      { id: 7, nombre: 'Jarabe de Goma (Botella 1L)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 10, imagenUrl: 'assets/productos/jarabe-goma.png', esInsumo: true },
+      { id: 1, nombre: 'Cerveza Corona Extra', categoria: 'Cervezas', precioCompra: 5000, precioVenta: 12000, stock: 120, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/cerveza-corona.png', esInsumo: false },
+      { id: 2, nombre: 'Cerveza Club Colombia Dorada', categoria: 'Cervezas', precioCompra: 5000, precioVenta: 8000, stock: 150, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/cerveza-club-colombia.png', esInsumo: false },
+      { id: 3, nombre: 'Margarita Classic', categoria: 'Cocteles', precioCompra: 15000, precioVenta: 28000, stock: 80, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/margarita.png', esInsumo: false },
+      { id: 4, nombre: 'Mojito Cubano', categoria: 'Cocteles', precioCompra: 15000, precioVenta: 26000, stock: 95, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/mojito.png', esInsumo: false },
+      { id: 5, nombre: 'Limón Tahití (Kg)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 15, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/limon.png', esInsumo: true },
+      { id: 6, nombre: 'Hojas de Menta (Gramos)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 500, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/menta.png', esInsumo: true },
+      { id: 7, nombre: 'Jarabe de Goma (Botella 1L)', categoria: 'Insumos', precioCompra: 2000, precioVenta: 0, stock: 10, stockMinimo: 0, bajo_stock: false, agotado: false, imagenUrl: 'assets/productos/jarabe-goma.png', esInsumo: true },
     ];
     this.persist();
   }
@@ -159,6 +161,11 @@ export class InventarioService {
     margenDinero = Math.round(margenDinero * 100) / 100;
     margenPorcentaje = Math.round(margenPorcentaje * 100) / 100;
 
+    const stockMinimo = Number(raw.stockMinimo ?? raw.stock_minimo ?? 0);
+    const stock = Number(raw.stock ?? 0);
+    const bajoStock = Boolean(raw.bajo_stock ?? (stockMinimo > 0 && stock <= stockMinimo));
+    const agotado = Boolean(raw.agotado ?? stock <= 0);
+
     return {
       id: Number(raw.id ?? 0),
       nombre: String(raw.nombre ?? ''),
@@ -168,9 +175,38 @@ export class InventarioService {
       costoUnitario: costo,
       margenDinero,
       margenPorcentaje,
-      stock: Number(raw.stock ?? 0),
+      stock,
+      stockMinimo,
+      bajo_stock: bajoStock,
+      agotado,
       imagenUrl: this.resolverUrlImagen(String(raw.imagenUrl ?? '')),
       esInsumo: Boolean(raw.esInsumo ?? false),
+    };
+  }
+
+  /** Español: alertas de inventario | English: low-stock alerts from API. */
+  obtenerProductosBajoStock(): Observable<ProductoAlertaStock[]> {
+    return this.http
+      .get<RespuestaBajoStockApi>(`${this.apiUrl}/bajo-stock`, { headers: this.jsonHeaders })
+      .pipe(
+        map((resp) =>
+          (resp.productos ?? []).map((item) => this.normalizarAlertaStock(item))
+        ),
+        catchError(() => of([]))
+      );
+  }
+
+  private normalizarAlertaStock(raw: ProductoDesdeApi): ProductoAlertaStock {
+    const stock = Number(raw.stock ?? 0);
+    const stockMinimo = Number(raw.stockMinimo ?? raw.stock_minimo ?? 0);
+    return {
+      id: Number(raw.id ?? 0),
+      nombre: String(raw.nombre ?? ''),
+      categoria: String(raw.categoria ?? 'General'),
+      stock,
+      stockMinimo,
+      bajo_stock: true,
+      agotado: Boolean(raw.agotado ?? stock <= 0),
     };
   }
 
@@ -283,11 +319,17 @@ export class InventarioService {
       )
       .pipe(
         tap((resp) => {
-          const p = this.products.find((x) => x.id === id);
-          if (p) {
-            p.stock = resp.producto?.stock ?? Math.max(0, p.stock + delta);
-            this.persist();
+          const idx = this.products.findIndex((x) => x.id === id);
+          if (idx !== -1 && resp.producto) {
+            this.products[idx] = this.normalizarProducto(resp.producto);
+          } else if (idx !== -1) {
+            const p = this.products[idx];
+            p.stock = Math.max(0, p.stock + delta);
+            p.agotado = p.stock <= 0;
+            p.bajo_stock = p.stockMinimo > 0 && p.stock <= p.stockMinimo;
           }
+          this.persist();
+          this.notificarCambioCatalogo();
         })
       );
   }
@@ -305,6 +347,7 @@ export class InventarioService {
     if (!producto.categoria || producto.categoria.trim().length === 0) throw new Error('Categoría obligatoria.');
     if ((producto.precioVenta ?? 0) < 0) throw new Error('Precio no puede ser negativo.');
     if (producto.stock < 0) throw new Error('Stock no puede ser negativo.');
+    if ((producto.stockMinimo ?? 0) < 0) throw new Error('Stock mínimo no puede ser negativo.');
     if (!producto.imagenUrl) producto.imagenUrl = '';
   }
 }

@@ -1,19 +1,10 @@
-> **Autor:** Camilo Martinez
-> **Documento:** Requerimientos de Producto
+Autor: Camilo Martínez
+Rol del Agente: Product Requirements Guardian
+Contexto: Seasons-Club POS (MVP)
 
-# 📋 Requerimientos del Proyecto
+🤖 Instrucciones de Actuación (Agente):
+Filtro de Alcance: Si te pido una funcionalidad nueva, evalúa primero si aporta valor al MVP de Seasons-Club. Si es algo secundario, adviérteme que puede retrasar el lanzamiento.
 
-## 1. Visión General
-- El sistema debe permitir la gestión de pedidos en tiempo real para una Pizzería.
-- Debe ser ligero, rápido y fácil de usar en una cocina.
+Prioridad de Ejecución: Enfócate siempre en la estabilidad del POS y la velocidad de respuesta.
 
-## 2. Funcionalidades Core (MVP)
-- **Visualización:** Tabla de pedidos con estados (En Horno, Empacando, Entregado).
-- **Conectividad:** El Frontend debe reflejar cambios realizados en el Backend.
-- **Persistencia:** Los datos deben guardarse de forma segura.
-
-## 3. Regla de Oro
-- "Milo, si una funcionalidad que sugieres no está en este archivo o no ayuda directamente a estos puntos, consúltala con Camilo antes de codear."
-
----
-**Lead Developer:** Camilo
+Consistencia: Cualquier cambio en la arquitectura debe alinearse con la visión de "Operación rápida y sin fricciones".

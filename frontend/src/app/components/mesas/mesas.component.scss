@@ -248,12 +248,7 @@
   }
 }
 
-/* Diseño Flujo Ocupada (Pantalla Dividida Lina POS) */
-.flujo-ocupada {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-}
+/* Diseño Flujo Ocupada — grid en bloque inferior (.flujo-ocupada) */
 
 .seccion-ticket {
   background-color: #1f2937;
@@ -830,4 +825,318 @@
 
 .btn-pago-transf {
   background: linear-gradient(to right, #3b82f6, #2563eb);
+}
+
+.badge-total-pendiente {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid #10b981;
+  border-radius: 9999px;
+  padding: 2px 10px;
+  width: fit-content;
+}
+
+.tabs-consumo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #374151;
+  grid-column: 1 / -1;
+}
+
+.tab-consumo {
+  background: #1f2937;
+  border: 1px solid #4b5563;
+  color: #e5e7eb;
+  border-radius: 9999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+
+  &.activa {
+    border-color: #c084fc;
+    background: rgba(138, 43, 226, 0.35);
+    color: white;
+    box-shadow: 0 0 10px rgba(192, 132, 252, 0.35);
+  }
+}
+
+.tab-monto {
+  font-size: 0.7rem;
+  color: #34d399;
+  font-weight: 600;
+}
+
+.flujo-ocupada {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  @media (min-width: 768px) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+}
+
+.ticket-encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+
+  h3 {
+    margin: 0;
+  }
+}
+
+.btn-dividir {
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid #8a2be2;
+  color: #e9d5ff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+
+  &.cancelar {
+    border-color: #6b7280;
+    color: #d1d5db;
+  }
+
+  &:hover {
+    background: #8a2be2;
+    color: white;
+  }
+}
+
+.hint-dividir,
+.hint-catalogo-bloqueado {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  margin: 0 0 8px;
+}
+
+.fila-seleccion-dividir {
+  background: rgba(138, 43, 226, 0.12);
+  border-radius: 6px;
+}
+
+.check-linea-dividir {
+  display: flex;
+  align-items: center;
+  margin-right: 4px;
+
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: #8a2be2;
+    cursor: pointer;
+  }
+}
+
+.subtotal-linea-solo {
+  font-weight: 700;
+  color: #f472b6;
+  white-space: nowrap;
+}
+
+.panel-crear-subcuenta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.input-etiqueta-subcuenta {
+  flex: 1;
+  min-width: 140px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #4b5563;
+  background: #111827;
+  color: white;
+  font-size: 0.9rem;
+}
+
+.btn-crear-subcuenta {
+  background: linear-gradient(to right, #8a2be2, #a855f7);
+  border: none;
+  color: white;
+  font-weight: 800;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.error-separacion {
+  color: #f87171;
+  font-size: 0.8rem;
+  margin: 4px 0 0;
+}
+
+.seccion-catalogo-expandida.catalogo-bloqueado {
+  opacity: 0.92;
+}
+
+.card-producto:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ⚠️ Alerta bajo stock — banner POS | Low stock banner */
+.alerta-bajo-stock {
+  margin: 16px auto 0;
+  width: 100%;
+  max-width: 640px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 14px;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.12);
+  overflow: hidden;
+}
+
+.alerta-bajo-stock-cabecera {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.12), rgba(138, 43, 226, 0.08));
+  border: none;
+  color: white;
+  cursor: pointer;
+  text-align: left;
+}
+
+.alerta-badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0d0d11;
+  font-weight: 900;
+  font-size: 0.85rem;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
+}
+
+.alerta-texto-principal {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #fde68a;
+}
+
+.alerta-texto-secundario {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.alerta-toggle-icon {
+  margin-left: auto;
+  color: #fbbf24;
+  font-size: 0.75rem;
+}
+
+.alerta-lista-productos {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alerta-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid #f59e0b;
+}
+
+.alerta-item-agotado {
+  border-left-color: #ef4444;
+}
+
+.alerta-item-nombre {
+  flex: 1 1 140px;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.alerta-item-detalle {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.alerta-tag-agotado {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.badge-stock-catalogo {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.badge-stock-catalogo.badge-bajo {
+  background: rgba(245, 158, 11, 0.92);
+  color: #0d0d11;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+}
+
+.badge-stock-catalogo.badge-agotado {
+  background: rgba(239, 68, 68, 0.92);
+  color: white;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.45);
+}
+
+.card-producto-bajo {
+  border-color: rgba(245, 158, 11, 0.65) !important;
+}
+
+.card-producto-agotado {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+  filter: grayscale(0.35);
 }

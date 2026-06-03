@@ -2,6 +2,7 @@ import logging
 import os
 import uuid
 
+import jwt as pyjwt
 from flask import Blueprint, current_app, jsonify, request
 from werkzeug.utils import secure_filename
 from database import db
@@ -14,6 +15,44 @@ logger = logging.getLogger(__name__)
 def _respuesta_error(exc: Exception, status: int):
     logger.exception("Error en rutas de productos: %s", exc)
     return jsonify({"error": str(exc)}), status
+
+
+def _verificar_token_sesion():
+    """Español: JWT obligatorio | English: requires valid JWT Bearer token."""
+    encabezado = request.headers.get('Authorization', '')
+    if not encabezado.startswith('Bearer '):
+        return None, (jsonify({'error': 'Token requerido o inválido'}), 401)
+    try:
+        token = encabezado.split()[1]
+        payload = pyjwt.decode(
+            token,
+            current_app.config['SECRET_KEY'],
+            algorithms=['HS256'],
+        )
+        return payload, None
+    except Exception:
+        return None, (jsonify({'error': 'Token requerido o inválido'}), 401)
+
+
+@producto_blueprint.route('/productos/bajo-stock', methods=['GET', 'OPTIONS'])
+def productos_bajo_stock():
+    """Español: alertas de inventario | English: low-stock inventory alerts."""
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+
+    _, err = _verificar_token_sesion()
+    if err:
+        return err
+
+    try:
+        productos = Producto.listar_bajo_stock()
+        logger.info('Consulta bajo-stock: %s producto(s)', len(productos))
+        return jsonify({
+            'total': len(productos),
+            'productos': [p.serializar_alerta_stock() for p in productos],
+        }), 200
+    except Exception as e:
+        return _respuesta_error(e, 500)
 
 
 @producto_blueprint.route('/productos', methods=['GET', 'POST', 'OPTIONS'])
@@ -36,6 +75,7 @@ def gestionar_productos():
 
             Producto.parse_costo_unitario(data)
             Producto.parse_precio_venta(data)
+            Producto.parse_stock_minimo(data)
 
             nuevo_prod = Producto(nombre=data['nombre'], precio_base=0)
             nuevo_prod.aplicar_payload_inventario(data)
@@ -67,6 +107,7 @@ def gestionar_producto_por_id(id: int):
 
             Producto.parse_costo_unitario(data)
             Producto.parse_precio_venta(data)
+            Producto.parse_stock_minimo(data)
 
             producto.aplicar_payload_inventario(data)
             db.session.add(producto)

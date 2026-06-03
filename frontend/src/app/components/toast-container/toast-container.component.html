@@ -1,0 +1,43 @@
+<div class="toast-viewport" aria-live="polite" aria-relevant="additions">
+  @for (toast of toasts(); track toast.id) {
+    <article
+      class="toast-panel"
+      [class.toast-stock]="toast.tipo === 'stock'"
+      [class.toast-warning]="toast.tipo === 'warning'"
+      role="status">
+      <button
+        type="button"
+        class="toast-cerrar"
+        (click)="cerrar(toast.id)"
+        aria-label="Cerrar notificación · Close notification">
+        ×
+      </button>
+
+      <header class="toast-cabecera">
+        <span class="toast-icono" aria-hidden="true">⚠</span>
+        <div class="toast-titulos">
+          <h3 class="toast-titulo">{{ toast.titulo }}</h3>
+          @if (toast.subtitulo) {
+            <p class="toast-subtitulo">{{ toast.subtitulo }}</p>
+          }
+        </div>
+      </header>
+
+      @if (toast.productos?.length) {
+        <ul class="toast-lista-productos">
+          @for (producto of toast.productos; track producto.id) {
+            <li class="toast-item-producto" [class.toast-item-agotado]="producto.agotado">
+              <span class="toast-item-nombre">{{ producto.nombre }}</span>
+              <span class="toast-item-stock">
+                {{ producto.stock }} / min {{ producto.stockMinimo }}
+              </span>
+              @if (producto.agotado) {
+                <span class="toast-tag-agotado">Agotado · Out</span>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </article>
+  }
+</div>

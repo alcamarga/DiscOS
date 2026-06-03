@@ -38,7 +38,9 @@ export class InventarioEditModalComponent implements OnInit, OnDestroy {
       categoria: [this.producto.categoria || '', [Validators.required]],
       precioCompra: [this.producto.precioCompra ?? 0, [Validators.required, Validators.min(0)]],
       precioVenta: [this.producto.precioVenta, [Validators.required, Validators.min(0)]],
-      stock: [this.producto.stock, [Validators.required, Validators.min(0)]]
+      stock: [this.producto.stock, [Validators.required, Validators.min(0)]],
+      // Español: 0 desactiva alertas | English: 0 disables alerts
+      stockMinimo: [this.producto.stockMinimo ?? 0, [Validators.required, Validators.min(0)]],
     });
   }
 
@@ -72,6 +74,7 @@ export class InventarioEditModalComponent implements OnInit, OnDestroy {
         precioVenta,
         costoUnitario: precioCompra,
         stock: Number(this.form.value.stock ?? 0),
+        stockMinimo: Number(this.form.value.stockMinimo ?? 0),
         imagenUrl: this.producto.imagenUrl || '',
       };
 

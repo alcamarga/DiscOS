@@ -1,0 +1,149 @@
+/* Español: contenedor flotante no bloqueante | English: non-blocking floating toast host */
+.toast-viewport {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10050;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-panel {
+  position: relative;
+  pointer-events: auto;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+  color: #f8fafc;
+  background: linear-gradient(145deg, rgba(138, 43, 226, 0.95), rgba(106, 27, 184, 0.92));
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset,
+    0 0 18px rgba(138, 43, 226, 0.25);
+  backdrop-filter: blur(12px);
+  animation: toastEntrada 0.35s ease-out;
+}
+
+.toast-stock {
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.toast-cerrar {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fde68a;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+
+  &:hover {
+    background: rgba(239, 68, 68, 0.35);
+    transform: scale(1.05);
+  }
+}
+
+.toast-cabecera {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-right: 28px;
+}
+
+.toast-icono {
+  font-size: 1.2rem;
+  line-height: 1;
+  filter: drop-shadow(0 0 6px rgba(248, 113, 113, 0.55));
+}
+
+.toast-titulo {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.toast-subtitulo {
+  margin: 4px 0 0;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.toast-lista-productos {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.toast-item-producto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border-left: 3px solid rgba(248, 113, 113, 0.75);
+}
+
+.toast-item-agotado {
+  border-left-color: #ef4444;
+}
+
+.toast-item-nombre {
+  flex: 1 1 140px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.toast-item-stock {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.toast-tag-agotado {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.28);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+
+@keyframes toastEntrada {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .toast-viewport {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100vw - 16px);
+  }
+}

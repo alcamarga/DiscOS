@@ -26,6 +26,8 @@ class Producto(db.Model):
     precio_compra = db.Column(db.Float, nullable=False, default=0.0)
     precio_venta = db.Column(db.Float, nullable=False, default=0.0)
     stock = db.Column(db.Integer, nullable=False, default=0)
+    # Español: 0 = monitoreo desactivado | English: 0 = monitoring disabled
+    stock_minimo = db.Column(db.Integer, nullable=False, default=0)
     imagen_url = db.Column(db.Text, default='')
     es_insumo = db.Column(db.Boolean, nullable=False, default=False)
 
@@ -54,6 +56,20 @@ class Producto(db.Model):
         return valor
 
     @classmethod
+    def parse_stock_minimo(cls, data: dict) -> int:
+        """Valida stock_minimo (entero >= 0; 0 desactiva alertas). | Validates stock_minimo (int >= 0)."""
+        raw = cls._extraer_numero(data, ('stock_minimo', 'stockMinimo'))
+        if raw is None:
+            return 0
+        try:
+            valor = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError('stock_minimo debe ser un entero válido')
+        if valor < 0:
+            raise ValueError('stock_minimo no puede ser negativo')
+        return valor
+
+    @classmethod
     def parse_precio_venta(cls, data: dict) -> float:
         """Valida precio_venta (prioriza snake_case y precioVenta del formulario)."""
         raw = cls._extraer_numero(data, ('precio_venta', 'precioVenta', 'precio'))
@@ -74,6 +90,29 @@ class Producto(db.Model):
 
     def obtener_precio_venta(self) -> float:
         return float(self.precio_venta or self.precio_pequena or self.precio_base or 0)
+
+    def esta_agotado(self) -> bool:
+        """Español: sin unidades | English: out of stock."""
+        return int(self.stock or 0) <= 0
+
+    def esta_bajo_stock(self) -> bool:
+        """Español: stock <= umbral y umbral > 0 | English: stock at or below threshold."""
+        umbral = int(self.stock_minimo or 0)
+        if umbral <= 0:
+            return False
+        return int(self.stock or 0) <= umbral
+
+    @classmethod
+    def listar_bajo_stock(cls) -> list['Producto']:
+        """Productos con monitoreo activo y stock en o bajo el umbral."""
+        return (
+            cls.query.filter(
+                cls.stock_minimo > 0,
+                cls.stock <= cls.stock_minimo,
+            )
+            .order_by(cls.stock.asc(), cls.nombre.asc())
+            .all()
+        )
 
     def calcular_margenes(self) -> tuple[float, float]:
         """Retorna (margen_dinero, margen_porcentaje)."""
@@ -107,6 +146,8 @@ class Producto(db.Model):
         self.precio_compra = costo
         self.precio_venta = precio
         self.stock = int(data.get('stock', 0) or 0)
+        if any(clave in data for clave in ('stock_minimo', 'stockMinimo')):
+            self.stock_minimo = self.parse_stock_minimo(data)
 
         imagen = data.get('imagenUrl') or ''
         if imagen and not str(imagen).startswith('data:'):
@@ -135,6 +176,10 @@ class Producto(db.Model):
             'margen_dinero': margen_dinero,
             'margen_porcentaje': margen_porcentaje,
             'stock': int(self.stock or 0),
+            'stock_minimo': int(self.stock_minimo or 0),
+            'stockMinimo': int(self.stock_minimo or 0),
+            'bajo_stock': self.esta_bajo_stock(),
+            'agotado': self.esta_agotado(),
             'imagenUrl': self.imagen_url or '',
             'esInsumo': bool(self.es_insumo),
             'precio': precio_pequena if precio_pequena > 0 else precio_venta,
@@ -144,4 +189,17 @@ class Producto(db.Model):
             'precio_personal': float(self.precio_pequena or 0),
             'precio_mediano': float(self.precio_mediana or 0),
             'precio_familiar': float(self.precio_grande or 0),
+        }
+
+    def serializar_alerta_stock(self) -> dict:
+        """Payload reducido para GET /productos/bajo-stock."""
+        return {
+            'id': self.id,
+            'nombre': self.nombre,
+            'categoria': self.categoria or 'General',
+            'stock': int(self.stock or 0),
+            'stock_minimo': int(self.stock_minimo or 0),
+            'stockMinimo': int(self.stock_minimo or 0),
+            'bajo_stock': True,
+            'agotado': self.esta_agotado(),
         }

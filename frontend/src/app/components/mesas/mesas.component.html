@@ -5,6 +5,32 @@
     <h1 class="titulo-modulo">Módulo de Gestión de Mesas</h1>
     <div class="linea-decorativa"></div>
 
+    @if (hayAlertasBajoStock) {
+      <div class="alerta-bajo-stock" role="alert" aria-live="polite">
+        <button type="button" class="alerta-bajo-stock-cabecera" (click)="alternarPanelAlertas()">
+          <span class="alerta-badge-count">{{ cantidadAlertasBajoStock }}</span>
+          <span class="alerta-texto-principal">Stock bajo en barra</span>
+          <span class="alerta-texto-secundario">Low stock alert</span>
+          <span class="alerta-toggle-icon">{{ panelAlertasExpandido ? '▲' : '▼' }}</span>
+        </button>
+        @if (panelAlertasExpandido) {
+          <ul class="alerta-lista-productos">
+            @for (item of alertasBajoStock; track item.id) {
+              <li class="alerta-item" [class.alerta-item-agotado]="item.agotado">
+                <span class="alerta-item-nombre">{{ item.nombre }}</span>
+                <span class="alerta-item-detalle">
+                  {{ item.stock }} / min {{ item.stockMinimo }}
+                </span>
+                @if (item.agotado) {
+                  <span class="alerta-tag-agotado">Agotado · Out</span>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+
     @if (!cargando) {
       <div class="barra-herramientas-mapa">
         @if (!enModoUnir) {
@@ -94,6 +120,11 @@
           <img src="assets/seasons-logo2.png" alt="Seasons Club Logo" class="logo-branding-mini">
           <div class="modal-titulo-grupo">
             <h2>Mesa #{{ mesaSeleccionada?.numero_mesa }}</h2>
+            @if (totalPendienteMesa > 0) {
+              <span class="badge-total-pendiente">
+                Pendiente mesa: ${{ totalPendienteMesa | number }}
+              </span>
+            }
             @if (grupoActivo.es_grupo_activo && grupoActivo.numeros_mesas_grupo.length) {
               <span class="badge-grupo-activo">
                 Grupo: {{ grupoActivo.numeros_mesas_grupo.join(' · ') }}
@@ -119,11 +150,62 @@
 
           @if (mesaSeleccionada?.estado === 'OCUPADA') {
             <div class="flujo-ocupada">
+              <nav class="tabs-consumo" aria-label="Cuentas de la mesa">
+                <button
+                  type="button"
+                  class="tab-consumo"
+                  [class.activa]="esPestanaPrincipal"
+                  (click)="seleccionarPestana('principal')">
+                  Cuenta principal
+                  @if (consumoActual?.pedido?.total) {
+                    <span class="tab-monto">${{ consumoActual!.pedido.total | number }}</span>
+                  }
+                </button>
+                @for (sub of consumoActual?.subcuentas ?? []; track sub.id) {
+                  <button
+                    type="button"
+                    class="tab-consumo"
+                    [class.activa]="pestanaActiva === sub.id"
+                    (click)="seleccionarPestana(sub.id!)">
+                    {{ sub.etiqueta || ('#' + sub.id) }}
+                    <span class="tab-monto">${{ sub.total | number }}</span>
+                  </button>
+                }
+              </nav>
+
               <div class="seccion-ticket">
-                <h3>📝 Cuenta Acumulada</h3>
+                <div class="ticket-encabezado">
+                  <h3>📝 {{ tituloPestanaActiva }}</h3>
+                  @if (esPestanaPrincipal && puedeUsarModoDividir) {
+                    @if (!modoDividir) {
+                      <button type="button" class="btn-dividir" (click)="activarModoDividir()">
+                        ✂️ Dividir cuenta
+                      </button>
+                    } @else {
+                      <button type="button" class="btn-dividir cancelar" (click)="cancelarModoDividir()">
+                        Cancelar división
+                      </button>
+                    }
+                  }
+                </div>
+
+                @if (modoDividir && esPestanaPrincipal) {
+                  <p class="hint-dividir">Marca las líneas que pasarán a una subcuenta nueva.</p>
+                }
+
                 <div class="lista-productos">
                   @for (p of productosReales; track p.linea_id ?? p.producto_id) {
-                    <div class="item-producto fila-producto-pos">
+                    <div
+                      class="item-producto fila-producto-pos"
+                      [class.fila-seleccion-dividir]="lineaSeleccionadaDividir(p.linea_id)">
+                      @if (modoDividir && esPestanaPrincipal && p.linea_id) {
+                        <label class="check-linea-dividir">
+                          <input
+                            type="checkbox"
+                            [checked]="lineaSeleccionadaDividir(p.linea_id)"
+                            (change)="toggleLineaDividir(p.linea_id)" />
+                        </label>
+                      }
                       <div class="fila-producto-info">
                         <span class="cant">{{ p.cantidad }}x</span>
                         <span class="nom">{{ p.nombre }}</span>
@@ -131,29 +213,73 @@
                           <span class="badge-origen-mesa">M#{{ p.mesa_origen_numero }}</span>
                         }
                       </div>
-                      <div class="fila-producto-acciones">
-                        <button type="button" class="btn-cant restar" (click)="cambiarCantidadTrago(p.producto_id, 'restar')">-</button>
-                        <button type="button" class="btn-cant sumar" (click)="cambiarCantidadTrago(p.producto_id, 'sumar')">+</button>
-                        <button type="button" class="btn-precio-linea" (click)="cambiarPrecioTrago(p.producto_id, (p.precio || 0))">
+                      @if (puedeEditarComanda) {
+                        <div class="fila-producto-acciones">
+                          <button type="button" class="btn-cant restar" (click)="cambiarCantidadTrago(p.producto_id, 'restar')">-</button>
+                          <button type="button" class="btn-cant sumar" (click)="cambiarCantidadTrago(p.producto_id, 'sumar')">+</button>
+                          <button type="button" class="btn-precio-linea" (click)="cambiarPrecioTrago(p.producto_id, (p.precio || 0))">
+                            ${{ (p.cantidad * (p.precio || 0)) | number }}
+                          </button>
+                        </div>
+                      } @else {
+                        <span class="subtotal-linea-solo">
                           ${{ (p.cantidad * (p.precio || 0)) | number }}
-                        </button>
-                      </div>
+                        </span>
+                      }
                     </div>
                   }
                 </div>
+
+                @if (modoDividir && esPestanaPrincipal) {
+                  <div class="panel-crear-subcuenta">
+                    <input
+                      type="text"
+                      class="input-etiqueta-subcuenta"
+                      maxlength="100"
+                      placeholder="Nombre subcuenta (ej. Invitado 2)"
+                      [(ngModel)]="etiquetaNuevaSubcuenta" />
+                    <button
+                      type="button"
+                      class="btn-crear-subcuenta"
+                      [disabled]="!puedeCrearSubcuenta"
+                      (click)="ejecutarCrearSubcuenta()">
+                      {{ cargandoSeparacion ? 'Creando...' : 'Crear subcuenta' }}
+                    </button>
+                  </div>
+                  @if (errorSeparacion) {
+                    <p class="error-separacion">{{ errorSeparacion }}</p>
+                  }
+                }
+
                 <div class="total-ticket">
-                  <span>TOTAL: </span>
+                  <span>TOTAL {{ tituloPestanaActiva }}: </span>
                   <span class="total-valor">${{ (totalCuentaReal || 0) | number }}</span>
                 </div>
               </div>
 
-              <div class="seccion-catalogo-expandida">
+              <div class="seccion-catalogo-expandida" [class.catalogo-bloqueado]="!puedeEditarComanda">
                 <h3>🍾 Catálogo de Licores</h3>
+                @if (!puedeEditarComanda) {
+                  <p class="hint-catalogo-bloqueado">
+                    Agrega productos desde la cuenta principal. Esta vista es solo para cobrar.
+                  </p>
+                }
                 <div class="grid-catalogo">
                   @for (prod of menuBarra; track prod.id) {
-                    <button type="button" class="card-producto" (click)="inyectarTrago(prod)"
+                    <button
+                      type="button"
+                      class="card-producto"
+                      [class.card-producto-bajo]="prod.bajo_stock && !prod.agotado"
+                      [class.card-producto-agotado]="prod.agotado"
+                      (click)="inyectarTrago(prod)"
+                      [disabled]="!puedeEditarComanda || productoNoDisponible(prod)"
                       [style.backgroundImage]="urlFondoCatalogo(prod)"
                       [style.backgroundColor]="urlFondoCatalogo(prod) === 'none' ? '#2d3748' : 'transparent'">
+                      @if (prod.agotado) {
+                        <span class="badge-stock-catalogo badge-agotado">Agotado</span>
+                      } @else if (prod.bajo_stock) {
+                        <span class="badge-stock-catalogo badge-bajo">Bajo</span>
+                      }
                       <div class="card-overlay">
                         <div class="card-nombre">{{ prod.nombre }}</div>
                         <div class="card-precio">${{ (prod.precioVenta || 0) | number }}</div>
@@ -167,7 +293,7 @@
                     💰 Pagar en Efectivo
                   </button>
                   <button type="button" class="btn-pago-transf" (click)="cobrarYFacturarMesa('Transferencia')"
-                    [disabled]="cargandoAccionMesa">
+                    [disabled]="cargandoAccionMesa || totalCuentaReal <= 0">
                     📱 Pagar Transferencia
                   </button>
                 </div>

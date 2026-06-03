@@ -5,32 +5,38 @@
  * @file        mesa.component.ts
  * @description Gestión lógica de mesas, consumo y rentabilidad.
  * @author      Camilo Martinez Galarza <Developer>
- * @version     1.2.0 — Fase B.2: modo unir mesas + barra flotante
+ * @version     1.3.0 — Fase C.3: tabs subcuentas + modo dividir
  * -------------------------------------------------------------
  */
 
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { InventarioService } from '../../services/inventario.service';
+import { ToastNotificationService } from '../../services/toast-notification.service';
 import { MesaService } from '../../services/mesa.service';
 import {
   ArticuloLineaMesa,
   ConsumoGrupoMeta,
   CONSUMO_GRUPO_VACIO,
+  crearConsumoVacio,
   Mesa,
+  PedidoConsumoMesa,
+  PestanaConsumoMesa,
   RespuestaConsumoMesa,
+  RespuestaFacturaMesa,
 } from '../../models/mesa.model';
 import { FacturaPrintComponent } from '../factura-print/factura-print.component';
 import { PagoComponent, ConfirmacionPagoEfectivo } from '../pago/pago.component';
-import { Producto } from '../../models/producto.model';
+import { Producto, ProductoAlertaStock } from '../../models/producto.model';
 
 type ModoMapa = 'normal' | 'unir';
 
 @Component({
   selector: 'app-mesas',
   standalone: true,
-  imports: [CommonModule, FacturaPrintComponent, PagoComponent],
+  imports: [CommonModule, FormsModule, FacturaPrintComponent, PagoComponent],
   templateUrl: './mesas.component.html',
   styleUrls: ['./mesas.component.scss']
 })
@@ -50,10 +56,23 @@ export class MesasComponent implements OnInit, OnDestroy {
   errorUnion: string | null = null;
   private ordenSeleccionUnion: number[] = [];
 
+  /** Snapshot completo de GET /consumo (padre + subcuentas). */
+  consumoActual: RespuestaConsumoMesa | null = null;
+  pestanaActiva: PestanaConsumoMesa = 'principal';
+  modoDividir = false;
+  lineasSeleccionadasDividir = new Set<string>();
+  etiquetaNuevaSubcuenta = '';
+  cargandoSeparacion = false;
+  errorSeparacion: string | null = null;
+
   productosReales: ArticuloLineaMesa[] = [];
   totalCuentaReal = 0;
   grupoActivo: ConsumoGrupoMeta = { ...CONSUMO_GRUPO_VACIO };
   menuBarra: Producto[] = [];
+
+  /** Español: alertas de inventario | English: low-stock alerts for POS banner. */
+  alertasBajoStock: ProductoAlertaStock[] = [];
+  panelAlertasExpandido = false;
 
   facturaParaImprimir: unknown = null;
   private subCatalogo?: Subscription;
@@ -62,7 +81,11 @@ export class MesasComponent implements OnInit, OnDestroy {
   /** Evita que el polling pise una mutación POST en curso. */
   private mutacionCuentaEnCurso = false;
 
-  constructor(private mesaSrv: MesaService, public inventarioService: InventarioService) { }
+  constructor(
+    private mesaSrv: MesaService,
+    public inventarioService: InventarioService,
+    private toastNotification: ToastNotificationService,
+  ) { }
 
   get enModoUnir(): boolean {
     return this.modoMapa === 'unir';
@@ -84,10 +107,69 @@ export class MesasComponent implements OnInit, OnDestroy {
     return this.enModoUnir && this.cantidadSeleccionadas >= 1;
   }
 
+  get esPestanaPrincipal(): boolean {
+    return this.pestanaActiva === 'principal';
+  }
+
+  get totalPendienteMesa(): number {
+    return this.consumoActual?.total_pendiente_mesa ?? this.totalCuentaReal;
+  }
+
+  get pedidoVistaActivo(): PedidoConsumoMesa {
+    if (!this.consumoActual) {
+      return { total: 0, articulos: [] };
+    }
+    if (this.esPestanaPrincipal) {
+      return this.consumoActual.pedido;
+    }
+    const sub = this.consumoActual.subcuentas.find((s) => s.id === this.pestanaActiva);
+    return sub ?? { total: 0, articulos: [] };
+  }
+
+  get tituloPestanaActiva(): string {
+    if (this.esPestanaPrincipal) {
+      return 'Cuenta principal';
+    }
+    const sub = this.consumoActual?.subcuentas.find((s) => s.id === this.pestanaActiva);
+    return sub?.etiqueta?.trim() || `Subcuenta #${this.pestanaActiva}`;
+  }
+
+  get puedeEditarComanda(): boolean {
+    return this.esPestanaPrincipal && !this.modoDividir;
+  }
+
+  get puedeUsarModoDividir(): boolean {
+    return (
+      this.esPestanaPrincipal &&
+      (this.consumoActual?.pedido.articulos?.length ?? 0) > 0
+    );
+  }
+
+  get puedeCrearSubcuenta(): boolean {
+    return (
+      this.modoDividir &&
+      this.lineasSeleccionadasDividir.size > 0 &&
+      this.etiquetaNuevaSubcuenta.trim().length > 0 &&
+      !this.cargandoSeparacion
+    );
+  }
+
+  get hayAlertasBajoStock(): boolean {
+    return this.alertasBajoStock.length > 0;
+  }
+
+  get cantidadAlertasBajoStock(): number {
+    return this.alertasBajoStock.length;
+  }
+
   ngOnInit(): void {
     this.cargarMesas();
     this.cargarMenuBarra();
-    this.subCatalogo = this.inventarioService.productosChanged$.subscribe(() => this.sincronizarMenuBarra());
+    this.cargarAlertasBajoStock();
+    this.subCatalogo = this.inventarioService.productosChanged$.subscribe(() => {
+      this.sincronizarMenuBarra();
+      this.cargarAlertasBajoStock();
+    });
   }
 
   ngOnDestroy(): void {
@@ -97,8 +179,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   private aplicarConsumoEnVista(res: RespuestaConsumoMesa): void {
-    this.productosReales = res.pedido?.articulos ?? [];
-    this.totalCuentaReal = res.pedido?.total ?? 0;
+    this.consumoActual = res;
     this.grupoActivo = {
       grupo_mesa_id: res.grupo_mesa_id ?? null,
       mesa_anfitriona_id: res.mesa_anfitriona_id ?? null,
@@ -106,6 +187,107 @@ export class MesasComponent implements OnInit, OnDestroy {
       numeros_mesas_grupo: res.numeros_mesas_grupo ?? [],
       es_grupo_activo: res.es_grupo_activo ?? false,
     };
+    if (!this.esPestanaPrincipal) {
+      const existe = res.subcuentas.some((s) => s.id === this.pestanaActiva);
+      if (!existe) {
+        this.pestanaActiva = 'principal';
+      }
+    }
+    this.actualizarVistaPestanaActiva();
+  }
+
+  private actualizarVistaPestanaActiva(): void {
+    const pedido = this.pedidoVistaActivo;
+    this.productosReales = pedido.articulos ?? [];
+    this.totalCuentaReal = pedido.total ?? 0;
+  }
+
+  private reiniciarEstadoModalConsumo(): void {
+    this.pestanaActiva = 'principal';
+    this.modoDividir = false;
+    this.lineasSeleccionadasDividir.clear();
+    this.etiquetaNuevaSubcuenta = '';
+    this.errorSeparacion = null;
+    this.cargandoSeparacion = false;
+    this.consumoActual = null;
+  }
+
+  seleccionarPestana(pestana: PestanaConsumoMesa): void {
+    this.pestanaActiva = pestana;
+    this.cancelarModoDividir();
+    this.actualizarVistaPestanaActiva();
+  }
+
+  activarModoDividir(): void {
+    if (!this.puedeUsarModoDividir) {
+      return;
+    }
+    this.modoDividir = true;
+    this.lineasSeleccionadasDividir.clear();
+    this.errorSeparacion = null;
+  }
+
+  cancelarModoDividir(): void {
+    this.modoDividir = false;
+    this.lineasSeleccionadasDividir.clear();
+    this.errorSeparacion = null;
+  }
+
+  toggleLineaDividir(lineaId: string | undefined): void {
+    if (!lineaId || !this.modoDividir) {
+      return;
+    }
+    if (this.lineasSeleccionadasDividir.has(lineaId)) {
+      this.lineasSeleccionadasDividir.delete(lineaId);
+    } else {
+      this.lineasSeleccionadasDividir.add(lineaId);
+    }
+    this.errorSeparacion = null;
+  }
+
+  lineaSeleccionadaDividir(lineaId: string | undefined): boolean {
+    return !!lineaId && this.lineasSeleccionadasDividir.has(lineaId);
+  }
+
+  ejecutarCrearSubcuenta(): void {
+    if (!this.mesaSeleccionada || !this.puedeCrearSubcuenta) {
+      return;
+    }
+
+    const mesaId = this.mesaSeleccionada.id;
+    const lineas = Array.from(this.lineasSeleccionadasDividir).map((linea_id) => ({ linea_id }));
+
+    this.cargandoSeparacion = true;
+    this.errorSeparacion = null;
+    this.mutacionCuentaEnCurso = true;
+
+    this.mesaSrv.separarCuentaApi(mesaId, this.etiquetaNuevaSubcuenta.trim(), lineas).subscribe({
+      next: (res) => {
+        this.mesaSrv.sincronizarSeparacionEnCache(mesaId, res);
+        this.aplicarConsumoEnVista({
+          mesa_id: mesaId,
+          tiene_consumo: true,
+          pedido: res.pedido_padre,
+          subcuentas: res.subcuentas,
+          tiene_subcuentas: res.tiene_subcuentas,
+          total_pendiente_mesa: res.total_pendiente_mesa,
+          ...this.grupoActivo,
+        });
+        if (res.subcuenta?.id != null) {
+          this.pestanaActiva = res.subcuenta.id;
+          this.actualizarVistaPestanaActiva();
+        }
+        this.cancelarModoDividir();
+        this.etiquetaNuevaSubcuenta = '';
+        this.cargandoSeparacion = false;
+        this.mutacionCuentaEnCurso = false;
+      },
+      error: (err) => {
+        this.cargandoSeparacion = false;
+        this.mutacionCuentaEnCurso = false;
+        this.errorSeparacion = err?.error?.message ?? 'No se pudo crear la subcuenta';
+      },
+    });
   }
 
   urlFondoCatalogo(prod: Producto): string {
@@ -150,6 +332,29 @@ export class MesasComponent implements OnInit, OnDestroy {
         this.menuBarra = [];
       },
     });
+  }
+
+  /** Consulta GET /productos/bajo-stock (JWT vía interceptor). */
+  cargarAlertasBajoStock(): void {
+    this.inventarioService.obtenerProductosBajoStock().subscribe({
+      next: (lista) => {
+        this.alertasBajoStock = lista;
+        // Español: toast proactivo al cargar POS | English: proactive toast on POS load
+        this.toastNotification.mostrarAlertaBajoStock(lista);
+        if (!lista.length) {
+          this.panelAlertasExpandido = false;
+        }
+      },
+    });
+  }
+
+  alternarPanelAlertas(): void {
+    this.panelAlertasExpandido = !this.panelAlertasExpandido;
+  }
+
+  /** Español: bloqueo en catálogo | English: disable catalog add when out of stock. */
+  productoNoDisponible(prod: Producto): boolean {
+    return prod.agotado === true;
   }
 
   activarModoUnir(): void {
@@ -248,6 +453,8 @@ export class MesasComponent implements OnInit, OnDestroy {
     }
 
     this.mesaSeleccionada = m;
+    this.reiniciarEstadoModalConsumo();
+    this.consumoActual = crearConsumoVacio(m.id);
     this.mostrarModal = true;
     this.cargarCuentaDeMesa(m.id);
     this.iniciarPollingCuentaMesa();
@@ -261,13 +468,14 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.subCuentaMesa?.unsubscribe();
     this.subCuentaMesa = this.mesaSrv.obtenerConsumoMesa(id).subscribe({
       next: (res) => {
-        this.mesaSrv.sincronizarPedidoDesdeRespuesta(id, res);
+        this.mesaSrv.sincronizarConsumoCompleto(id, res);
         this.aplicarConsumoEnVista(res);
       },
       error: () => {
         this.mesaSrv.obtenerConsumoLocal(id).subscribe({
           next: (resLocal) => this.aplicarConsumoEnVista(resLocal),
           error: () => {
+            this.consumoActual = crearConsumoVacio(id);
             this.productosReales = [];
             this.totalCuentaReal = 0;
             this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
@@ -294,7 +502,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   inyectarTrago(prod: Producto & { precio?: number; precio_base?: number }): void {
-    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso) return;
+    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) return;
 
     const mesaId = this.mesaSeleccionada.id;
     const precioExtraido =
@@ -337,7 +545,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   cambiarCantidadTrago(productoId: number, operacion: 'sumar' | 'restar'): void {
-    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso) return;
+    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) return;
     const mesaId = this.mesaSeleccionada.id;
 
     this.mutacionCuentaEnCurso = true;
@@ -373,7 +581,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   cambiarPrecioTrago(productoId: number, precioActual: number): void {
-    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso) return;
+    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) return;
     const nuevoPrecioStr = prompt(`Digite el nuevo precio:`, precioActual.toString());
     if (nuevoPrecioStr === null || isNaN(parseFloat(nuevoPrecioStr))) return;
     const nuevoPrecio = parseFloat(nuevoPrecioStr);
@@ -460,24 +668,53 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.mostrarModal = false;
     this.mesaSeleccionada = null;
     this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
+    this.reiniciarEstadoModalConsumo();
     this.cargarMesas();
+  }
+
+  private opcionesFacturaActiva(): { pedidoId?: number; pedidoSnapshot?: PedidoConsumoMesa } {
+    const snapshot = this.pedidoVistaActivo;
+    if (this.esPestanaPrincipal) {
+      return { pedidoSnapshot: snapshot };
+    }
+    return {
+      pedidoId: this.pestanaActiva as number,
+      pedidoSnapshot: snapshot,
+    };
   }
 
   cobrarYFacturarMesa(metodoPago: string): void {
     if (!this.mesaSeleccionada) return;
+    if (this.totalCuentaReal <= 0) {
+      alert('No hay consumo para cobrar en esta cuenta.');
+      return;
+    }
+
+    const mesaId = this.mesaSeleccionada.id;
+    const snapshot = { ...this.pedidoVistaActivo };
     this.cargandoAccionMesa = true;
-    this.mesaSrv.facturarMesa(this.mesaSeleccionada.id, metodoPago).subscribe({
-      next: () => {
+
+    this.mesaSrv.facturarMesa(mesaId, metodoPago, this.opcionesFacturaActiva()).subscribe({
+      next: (resp: RespuestaFacturaMesa) => {
         this.imprimirFactura({
-          pedido: { articulos: this.productosReales, total: this.totalCuentaReal },
+          pedido: { articulos: snapshot.articulos ?? [], total: snapshot.total ?? 0 },
         });
-        // El backend libera mesa(s) del grupo al facturar; no PATCH LIBRE extra.
-        this.finalizarFacturacionExitosa();
+
+        if (resp.mesa_estado === 'LIBRE') {
+          this.finalizarFacturacionExitosa();
+          return;
+        }
+
+        this.cargandoAccionMesa = false;
+        if (!this.esPestanaPrincipal) {
+          this.pestanaActiva = 'principal';
+        }
+        this.cargarCuentaDeMesa(mesaId, true);
       },
       error: (err) => {
         console.error('Error crítico en facturación:', err);
         this.cargandoAccionMesa = false;
-        alert('No se pudo completar el pago. Verifique conexión.');
+        alert(err?.error?.message ?? 'No se pudo completar el pago. Verifique conexión.');
       },
     });
   }
@@ -553,5 +790,6 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.mostrarModal = false;
     this.mesaSeleccionada = null;
     this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
+    this.reiniciarEstadoModalConsumo();
   }
 }

@@ -6,7 +6,7 @@
   @description Endpoints del ORM para controlar el estado y consumos de mesas.
   @author      Camilo Martinez Galarza <Developer>
   @created     2026-05-19
-  @version     1.4.0 — Fase C.1: subcuenta_service + separar cuenta
+  @version     1.5.0 — Fase C.2: facturación por pedido_id (subcuenta)
 -------------------------------------------------------------
 """
 
@@ -32,8 +32,12 @@ from services.comanda_service import (
     obtener_mesa,
     obtener_pedido_pendiente,
 )
-from services.grupo_mesa_service import cerrar_grupo_activo, unir_mesas
-from services.subcuenta_service import crear_subcuenta
+from services.grupo_mesa_service import unir_mesas
+from services.subcuenta_service import (
+    aplicar_cierre_mesa_tras_factura,
+    crear_subcuenta,
+    resolver_pedido_para_factura,
+)
 from services.reporte_service import (
     calcular_reporte_jornada,
     calcular_desglose_iva,
@@ -256,15 +260,18 @@ def añadir_producto_a_mesa(id):
 def crear_factura():
     datos = request.get_json() or {}
     mesa_id = datos.get('mesa_id')
+    pedido_id_raw = datos.get('pedido_id')
     metodo_pago = normalizar_metodo_pago(datos.get('metodo_pago', 'Efectivo'))
     pedido_data = datos.get('pedido', {})
 
     if not mesa_id:
         return jsonify({"status": "error", "message": "mesa_id es requerido"}), 400
 
+    pedido_id = int(pedido_id_raw) if pedido_id_raw is not None else None
+
     try:
         mesa = obtener_mesa(int(mesa_id))
-        pedido = obtener_pedido_pendiente(int(mesa_id))
+        pedido = resolver_pedido_para_factura(int(mesa_id), pedido_id)
 
         articulos = articulos_para_factura(pedido, pedido_data.get('articulos', []))
         total = float(pedido.total if pedido else pedido_data.get('total', 0) or 0)
@@ -294,14 +301,8 @@ def crear_factura():
         )
         db.session.add(historial)
 
-        if pedido:
-            marcar_comanda_facturada(pedido, commit=False)
-
-        grupo_id = mesa.grupo_mesa_id
-        if grupo_id:
-            cerrar_grupo_activo(grupo_id, commit=False)
-        else:
-            mesa.estado = 'LIBRE'
+        marcar_comanda_facturada(pedido, commit=False)
+        mesa_estado = aplicar_cierre_mesa_tras_factura(mesa)
 
         db.session.commit()
 
@@ -310,6 +311,8 @@ def crear_factura():
             "message": "Factura guardada y venta registrada",
             "venta_id": nueva_venta.id,
             "historial_id": historial.id,
+            "pedido_facturado_id": pedido.id,
+            "mesa_estado": mesa_estado,
         }), 201
 
     except ComandaError as e:

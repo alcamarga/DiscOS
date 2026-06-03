@@ -40,6 +40,13 @@
     font-weight: bold;
 }
 
+.hint-umbral {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    font-weight: normal;
+    color: rgba(255, 255, 255, 0.55);
+}
+
 .modal-form input,
 .modal-form select {
     padding: 12px;

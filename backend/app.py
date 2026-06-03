@@ -4,7 +4,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 from flask_cors import CORS
 from config import Config
-from database import db
+from database import configure_db, db
 from usuario import Usuario
 from password_utils import hash_password
 
@@ -26,7 +26,7 @@ from routes.admin_routes import admin_bp
 from auth import auth_bp
 from routes.mesa_routes import mesa_bp
 from routes.producto_routes import producto_blueprint
-from db_schema import ensure_producto_costo_unitario
+from db_schema import ensure_producto_costo_unitario, ensure_producto_stock_minimo
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -46,7 +46,7 @@ def handle_preflight():
     if request.method == "OPTIONS":
         return '', 200
 
-db.init_app(app)
+configure_db(app)
 
 # Registramos los blueprints con el prefijo /api
 app.register_blueprint(admin_bp, url_prefix='/api')
@@ -111,6 +111,10 @@ if __name__ == '__main__':
             ensure_producto_costo_unitario()
         except Exception as e:
             logging.warning('No se pudo verificar costo_unitario en producto: %s', e)
+        try:
+            ensure_producto_stock_minimo()
+        except Exception as e:
+            logging.warning('No se pudo verificar stock_minimo en producto: %s', e)
         admin_email = 'admin@seasonsclub.com'
         admin_existente = Usuario.query.filter_by(email=admin_email).first()
         

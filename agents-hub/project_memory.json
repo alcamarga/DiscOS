@@ -5,7 +5,7 @@
   "architecture": {
     "frontend": "Angular 21 (standalone components, RxJS)",
     "backend": "Flask 3 (blueprints, SQLAlchemy)",
-    "database": "PostgreSQL",
+    "database": "PostgreSQL (dev) | SQLite seasons.db (desktop)",
     "authentication": "JWT (24h) + bcrypt via password_utils.hash_password",
     "api_base": "/api"
   },
@@ -42,19 +42,29 @@
     "Fase B.2 Paso 1: models/mesa.model.ts + mesa.service unirMesasApi y tipos de consumo",
     "Fase B.2: Modo unir mesas + barra flotante en MesasComponent",
     "Fase C.1: subcuenta_service + POST /api/mesas/:id/separar + GET consumo con subcuentas",
-    "Fase C.2: POST /api/facturas con pedido_id (subcuenta) + cierre inteligente de mesa (validado local, pendiente push)"
+    "Fase C.2: POST /api/facturas con pedido_id (subcuenta) + cierre inteligente de mesa",
+    "Fase C.3 Paso 1: mesa.model + mesa.service (separarCuentaApi, facturarMesa con pedidoId)",
+    "Fase C.3 Paso 2: MesasComponent tabs + modo dividir + pago por subcuenta",
+    "Alerta bajo stock: stock_minimo en producto, GET /api/productos/bajo-stock (JWT)",
+    "Frontend bajo stock: badge POS mesas + stockMinimo en inventario (2026-05-29)",
+    "ToastNotificationService + ToastContainerComponent alerta proactiva bajo stock (2026-05-29)"
   ],
   "pending_tasks": [
     "Fase B.3: Desunir mesas (opcional futuro)",
-    "Sincronizar push C.2 backend al repo remoto",
-    "Fase C.3: UI tabs + modo dividir + pago por subcuenta en MesasComponent",
     "Migraciones Alembic",
     "Pantalla barman (rol futuro)",
-    "Métricas por mesero en pedidos"
+    "Métricas por mesero en pedidos",
+    "Empaquetado desktop PyInstaller + Inno Setup (guía en docs/GUIA_EMPAQUETADO.md)"
   ],
   "solved_critical_bugs": [
     "Fase B.1 backend: grupo_mesa_service + resolución pedido maestro en obtener_pedido_pendiente y GET /consumo (2026-05-28)",
-    "Fase C.1 backend: subcuenta_service + separar cuenta por linea_id con split parcial (2026-05-28)"
+    "Fase C.1 backend: subcuenta_service + separar cuenta por linea_id con split parcial (2026-05-28)",
+    "Fase C.3 frontend: tabs subcuentas, dividir por linea_id y cobro por pestaña (2026-05-29)",
+    "Fix + smoke test OK: obtener_pedido_pendiente excluye subcuentas; cierre mesa solo sin saldo pendiente (Fase C cerrada 2026-05-29)",
+    "Migración SQLite infra: config DATABASE_URL, database.py PRAGMAs, Uuid portable en pedido_linea (2026-05-29)",
+    "Script migrate_pg_to_sqlite.py: ETL Postgres → seasons.db con conteo por tabla (2026-05-29)",
+    "Documentación despliegue: README manual, CHECKLIST_AUDITORIA.md, GUIA_EMPAQUETADO.md (2026-05-29)",
+    "Backend bajo stock: stock_minimo DEFAULT 0, validación >= 0, endpoint /productos/bajo-stock (2026-05-29)"
   ],
   "dev_credentials": {
     "admin": { "email": "admin@seasonsclub.com", "password": "admin1" },

@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 
 import pytz
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Uuid
 
 from database import db
 
@@ -23,7 +23,7 @@ class PedidoLinea(db.Model):
     ESTADO_MOVIDA = 'movida'
     ESTADO_FACTURADA = 'facturada'
 
-    id = db.Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = db.Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     pedido_id = db.Column(
         db.Integer,
         db.ForeignKey('pedido.id', ondelete='CASCADE'),

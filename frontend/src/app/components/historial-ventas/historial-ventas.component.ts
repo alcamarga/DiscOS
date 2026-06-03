@@ -51,7 +51,11 @@ export class HistorialVentasComponent implements OnInit {
     this.error = null;
     this.mesaService.obtenerHistorialVentas(this.mesaFiltro ?? undefined).subscribe({
       next: (data) => {
-        this.ventas = (data as VentaHistorial[]) ?? [];
+        this.ventas = ((data as VentaHistorial[]) ?? []).map((venta) => ({
+          ...venta,
+          // Español: fallback si API omite articulos | English: fallback when API omits articulos
+          articulos: venta.articulos ?? [],
+        }));
         this.cargando = false;
       },
       error: (err) => {

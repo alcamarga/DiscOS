@@ -56,7 +56,19 @@ export class InventarioComponent implements OnInit {
   }
 
   agregarProducto(): void {
-    this.productoSeleccionado = { id: 0, nombre: '', categoria: '', precioCompra: 0, precioVenta: 0, stock: 0, imagenUrl: '', esInsumo: false };
+    this.productoSeleccionado = {
+      id: 0,
+      nombre: '',
+      categoria: '',
+      precioCompra: 0,
+      precioVenta: 0,
+      stock: 0,
+      stockMinimo: 0,
+      bajo_stock: false,
+      agotado: false,
+      imagenUrl: '',
+      esInsumo: false,
+    };
   }
 
   editarProducto(producto: Producto): void { this.productoSeleccionado = { ...producto }; }

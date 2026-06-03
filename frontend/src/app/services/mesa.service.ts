@@ -4,10 +4,18 @@ import { Observable, of } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
   crearConsumoVacio,
+  LineaSeparacionPayload,
   Mesa,
+  normalizarRespuestaConsumo,
+  OpcionesFacturaMesa,
+  PayloadFacturaMesa,
   PayloadProductoMesa,
+  PayloadSepararCuenta,
   PayloadUnirMesas,
+  PedidoConsumoMesa,
   RespuestaConsumoMesa,
+  RespuestaFacturaMesa,
+  RespuestaSepararCuenta,
   RespuestaUnirMesas,
 } from '../models/mesa.model';
 
@@ -15,18 +23,28 @@ import {
 export type {
   ArticuloLineaMesa,
   ConsumoGrupoMeta,
+  ConsumoSubcuentasMeta,
   GrupoMesaDto,
+  LineaSeparacionPayload,
   Mesa,
+  OpcionesFacturaMesa,
+  PayloadFacturaMesa,
   PayloadProductoMesa,
+  PayloadSepararCuenta,
   PayloadUnirMesas,
   PedidoConsumoMesa,
+  PestanaConsumoMesa,
   RespuestaConsumoMesa,
+  RespuestaFacturaMesa,
+  RespuestaSepararCuenta,
   RespuestaUnirMesas,
+  SubcuentaConsumo,
 } from '../models/mesa.model';
 
 @Injectable({ providedIn: 'root' })
 export class MesaService {
   private readonly apiUrl = `${environment.apiUrl}/mesas`;
+  private readonly facturasUrl = `${environment.apiUrl}/facturas`;
 
   constructor(private http: HttpClient) { }
 
@@ -34,7 +52,7 @@ export class MesaService {
     return `mesa_consumo_${mesaId}`;
   }
 
-  private guardarConsumoLocal(mesaId: number, datos: RespuestaConsumoMesa): void {
+  guardarConsumoLocal(mesaId: number, datos: RespuestaConsumoMesa): void {
     localStorage.setItem(this.claveConsumo(mesaId), JSON.stringify(datos));
   }
 
@@ -53,20 +71,7 @@ export class MesaService {
     }
     try {
       const parsed = JSON.parse(data) as Partial<RespuestaConsumoMesa>;
-      return of({
-        ...crearConsumoVacio(mesaId),
-        ...parsed,
-        pedido: {
-          ...parsed.pedido,
-          total: parsed.pedido?.total ?? 0,
-          articulos: parsed.pedido?.articulos ?? [],
-        },
-        grupo_mesa_id: parsed.grupo_mesa_id ?? null,
-        mesa_anfitriona_id: parsed.mesa_anfitriona_id ?? null,
-        mesas_del_grupo: parsed.mesas_del_grupo ?? [],
-        numeros_mesas_grupo: parsed.numeros_mesas_grupo ?? [],
-        es_grupo_activo: parsed.es_grupo_activo ?? false,
-      });
+      return of(normalizarRespuestaConsumo(mesaId, parsed));
     } catch {
       return of(crearConsumoVacio(mesaId));
     }
@@ -80,13 +85,22 @@ export class MesaService {
     return this.http.get<RespuestaConsumoMesa>(`${this.apiUrl}/${id}/consumo`);
   }
 
-  /** Une mesas ocupadas en un pedido maestro (Fase B.1). */
   unirMesasApi(mesaIds: number[], mesaAnfitrionaId: number): Observable<RespuestaUnirMesas> {
     const body: PayloadUnirMesas = {
       mesa_ids: mesaIds,
       mesa_anfitriona_id: mesaAnfitrionaId,
     };
     return this.http.post<RespuestaUnirMesas>(`${this.apiUrl}/unir`, body);
+  }
+
+  /** Crea subcuenta moviendo líneas del pedido padre (Fase C.1). */
+  separarCuentaApi(
+    mesaId: number,
+    etiqueta: string,
+    lineas: LineaSeparacionPayload[],
+  ): Observable<RespuestaSepararCuenta> {
+    const body: PayloadSepararCuenta = { etiqueta, lineas };
+    return this.http.post<RespuestaSepararCuenta>(`${this.apiUrl}/${mesaId}/separar`, body);
   }
 
   agregarProductoAMesa(mesaId: number, producto: PayloadProductoMesa): Observable<unknown> {
@@ -105,16 +119,14 @@ export class MesaService {
   }
 
   modificarPrecioMesa(mesaId: number, productoId: number, nuevoPrecio: number): Observable<unknown> {
-    return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/precio`, { producto_id: productoId, nuevo_precio: nuevoPrecio });
+    return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/precio`, {
+      producto_id: productoId,
+      nuevo_precio: nuevoPrecio,
+    });
   }
 
   agregarProductoLocal(mesaId: number, producto: PayloadProductoMesa): void {
-    const key = this.claveConsumo(mesaId);
-    const raw = localStorage.getItem(key);
-    const consumo: RespuestaConsumoMesa = raw
-      ? (JSON.parse(raw) as RespuestaConsumoMesa)
-      : crearConsumoVacio(mesaId);
-
+    const consumo = this.leerConsumoCache(mesaId);
     const index = consumo.pedido.articulos.findIndex((p) => p.producto_id === producto.producto_id);
     if (index > -1) {
       consumo.pedido.articulos[index].cantidad += 1;
@@ -126,6 +138,7 @@ export class MesaService {
       0,
     );
     consumo.tiene_consumo = true;
+    this.recalcularTotalPendienteLocal(consumo);
     this.guardarConsumoLocal(mesaId, consumo);
   }
 
@@ -134,27 +147,16 @@ export class MesaService {
     if (!data?.pedido) {
       return;
     }
-
-    const consumo: RespuestaConsumoMesa = {
-      mesa_id: data.mesa_id ?? mesaId,
-      tiene_consumo: data.tiene_consumo ?? true,
-      pedido: {
-        ...data.pedido,
-        articulos: data.pedido.articulos ?? [],
-        total: data.pedido.total ?? 0,
-      },
-      grupo_mesa_id: data.grupo_mesa_id ?? null,
-      mesa_anfitriona_id: data.mesa_anfitriona_id ?? null,
-      mesas_del_grupo: data.mesas_del_grupo ?? [],
-      numeros_mesas_grupo: data.numeros_mesas_grupo ?? [],
-      es_grupo_activo: data.es_grupo_activo ?? false,
-    };
-    this.guardarConsumoLocal(mesaId, consumo);
+    this.guardarConsumoLocal(mesaId, normalizarRespuestaConsumo(mesaId, data));
   }
 
-  /** Sincroniza caché local tras unir mesas (pedido maestro + metadatos de grupo). */
+  /** Persiste GET /consumo o respuesta de separar en caché local. */
+  sincronizarConsumoCompleto(mesaId: number, res: Partial<RespuestaConsumoMesa>): void {
+    this.guardarConsumoLocal(mesaId, normalizarRespuestaConsumo(mesaId, res));
+  }
+
   sincronizarUnionEnCache(respuesta: RespuestaUnirMesas): void {
-    const consumoBase: RespuestaConsumoMesa = {
+    const consumoBase: RespuestaConsumoMesa = normalizarRespuestaConsumo(respuesta.mesa_anfitriona_id, {
       mesa_id: respuesta.mesa_anfitriona_id,
       tiene_consumo: (respuesta.pedido.articulos?.length ?? 0) > 0,
       pedido: respuesta.pedido,
@@ -163,17 +165,76 @@ export class MesaService {
       mesas_del_grupo: respuesta.mesa_ids,
       numeros_mesas_grupo: respuesta.numeros_mesas,
       es_grupo_activo: true,
-    };
+      subcuentas: [],
+      tiene_subcuentas: false,
+      total_pendiente_mesa: respuesta.pedido.total ?? 0,
+    });
 
-    for (const mesaId of respuesta.mesa_ids) {
-      this.guardarConsumoLocal(mesaId, { ...consumoBase, mesa_id: mesaId });
+    for (const id of respuesta.mesa_ids) {
+      this.guardarConsumoLocal(id, { ...consumoBase, mesa_id: id });
     }
   }
 
-  facturarMesa(mesaId: number, metodoPago: string): Observable<unknown> {
-    const data = JSON.parse(localStorage.getItem(this.claveConsumo(mesaId)) || 'null');
-    const payload = { ...data, mesa_id: mesaId, metodo_pago: metodoPago, fecha: new Date().toISOString() };
-    return this.http.post(`${environment.apiUrl}/facturas`, payload);
+  sincronizarSeparacionEnCache(mesaId: number, respuesta: RespuestaSepararCuenta): void {
+    this.sincronizarConsumoCompleto(mesaId, {
+      mesa_id: mesaId,
+      tiene_consumo: true,
+      pedido: respuesta.pedido_padre,
+      subcuentas: respuesta.subcuentas,
+      tiene_subcuentas: respuesta.tiene_subcuentas,
+      total_pendiente_mesa: respuesta.total_pendiente_mesa,
+    });
+  }
+
+  /**
+   * Factura cuenta principal o subcuenta (Fase C.2).
+   * Sin pedidoId → pedido padre de la mesa.
+   */
+  facturarMesa(
+    mesaId: number,
+    metodoPago: string,
+    opciones?: OpcionesFacturaMesa,
+  ): Observable<RespuestaFacturaMesa> {
+    const cache = this.leerConsumoCache(mesaId);
+    const pedidoFactura: PedidoConsumoMesa =
+      opciones?.pedidoSnapshot ??
+      (opciones?.pedidoId != null
+        ? cache.subcuentas.find((s) => s.id === opciones.pedidoId) ?? cache.pedido
+        : cache.pedido);
+
+    const payload: PayloadFacturaMesa = {
+      mesa_id: mesaId,
+      metodo_pago: metodoPago,
+      fecha: new Date().toISOString(),
+      pedido: {
+        total: pedidoFactura.total,
+        articulos: pedidoFactura.articulos,
+      },
+    };
+
+    if (opciones?.pedidoId != null) {
+      payload.pedido_id = opciones.pedidoId;
+    }
+
+    return this.http.post<RespuestaFacturaMesa>(this.facturasUrl, payload);
+  }
+
+  private leerConsumoCache(mesaId: number): RespuestaConsumoMesa {
+    const raw = localStorage.getItem(this.claveConsumo(mesaId));
+    if (!raw) {
+      return crearConsumoVacio(mesaId);
+    }
+    try {
+      return normalizarRespuestaConsumo(mesaId, JSON.parse(raw));
+    } catch {
+      return crearConsumoVacio(mesaId);
+    }
+  }
+
+  private recalcularTotalPendienteLocal(consumo: RespuestaConsumoMesa): void {
+    const totalSubs = consumo.subcuentas.reduce((sum, s) => sum + (s.total ?? 0), 0);
+    consumo.total_pendiente_mesa = (consumo.pedido.total ?? 0) + totalSubs;
+    consumo.tiene_subcuentas = consumo.subcuentas.length > 0;
   }
 
   obtenerReporteDiario(): Observable<unknown> {
