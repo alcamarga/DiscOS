@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from decimal import Decimal
 
 from database import db
@@ -134,6 +135,21 @@ def _buscar_linea_activa_por_producto(pedido: Pedido, producto_id: int) -> Pedid
     )
 
 
+def _parse_linea_uuid(linea_id_raw) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(linea_id_raw))
+    except (ValueError, TypeError):
+        raise ComandaError('linea_id debe ser un UUID válido', 400)
+
+
+def _buscar_linea_activa_por_id(pedido: Pedido, linea_id: uuid.UUID) -> PedidoLinea | None:
+    return (
+        pedido.lineas_activas()
+        .filter(PedidoLinea.id == linea_id)
+        .first()
+    )
+
+
 def agregar_producto(
     mesa_id: int,
     *,
@@ -150,37 +166,44 @@ def agregar_producto(
     producto_id = int(producto_id)
     precio_decimal = Decimal(str(precio))
 
-    linea = _buscar_linea_activa_por_producto(pedido, producto_id)
-    if linea:
-        linea.cantidad = int(linea.cantidad or 0) + cantidad
-        if float(linea.precio) != float(precio_decimal):
-            linea.precio = precio_decimal
-    else:
-        db.session.add(
-            PedidoLinea(
-                pedido_id=pedido.id,
-                producto_id=producto_id,
-                nombre=str(nombre)[:200],
-                precio=precio_decimal,
-                cantidad=cantidad,
-                mesa_origen_id=mesa.id,
-                mesa_origen_numero=mesa.numero_mesa,
-                estado_linea=PedidoLinea.ESTADO_ACTIVA,
-            )
+    # Eliminamos la búsqueda (_buscar_linea_activa_por_producto)
+    # y forzamos la creación de una nueva línea siempre:
+    db.session.add(
+        PedidoLinea(
+            pedido_id=pedido.id,
+            producto_id=producto_id,
+            nombre=str(nombre)[:200],
+            precio=precio_decimal,
+            cantidad=cantidad,
+            mesa_origen_id=mesa.id,
+            mesa_origen_numero=mesa.numero_mesa,
+            estado_linea=PedidoLinea.ESTADO_ACTIVA,
         )
+    )
 
     return persistir_cambios_comanda(pedido)
 
-
-def modificar_cantidad(mesa_id: int, *, producto_id: int, operacion: str) -> Pedido:
+def modificar_cantidad(
+    mesa_id: int,
+    *,
+    operacion: str,
+    linea_id: str | None = None,
+    producto_id: int | None = None,
+) -> Pedido:
     if operacion not in ('sumar', 'restar'):
         raise ComandaError("operacion debe ser 'sumar' o 'restar'")
 
     pedido = obtener_pedido_pendiente_o_error(mesa_id)
-    linea = _buscar_linea_activa_por_producto(pedido, producto_id)
+
+    if linea_id:
+        linea = _buscar_linea_activa_por_id(pedido, _parse_linea_uuid(linea_id))
+    elif producto_id is not None:
+        linea = _buscar_linea_activa_por_producto(pedido, int(producto_id))
+    else:
+        raise ComandaError('linea_id o producto_id requerido', 400)
 
     if not linea:
-        raise ComandaError('Producto no encontrado en la comanda activa', 404)
+        raise ComandaError('Línea no encontrada en la comanda activa', 404)
 
     if operacion == 'sumar':
         linea.cantidad = int(linea.cantidad or 0) + 1
@@ -194,7 +217,13 @@ def modificar_cantidad(mesa_id: int, *, producto_id: int, operacion: str) -> Ped
     return persistir_cambios_comanda(pedido)
 
 
-def modificar_precio(mesa_id: int, *, producto_id: int, nuevo_precio: float) -> Pedido:
+def modificar_precio(
+    mesa_id: int,
+    *,
+    nuevo_precio: float,
+    linea_id: str | None = None,
+    producto_id: int | None = None,
+) -> Pedido:
     try:
         precio_decimal = Decimal(str(nuevo_precio))
     except (TypeError, ValueError):
@@ -204,16 +233,24 @@ def modificar_precio(mesa_id: int, *, producto_id: int, nuevo_precio: float) -> 
         raise ComandaError('El precio no puede ser negativo')
 
     pedido = obtener_pedido_pendiente_o_error(mesa_id)
-    lineas = (
-        pedido.lineas_activas()
-        .filter(PedidoLinea.producto_id == int(producto_id))
-        .all()
-    )
-    if not lineas:
-        raise ComandaError('Producto no encontrado en la comanda activa', 404)
 
-    for linea in lineas:
+    if linea_id:
+        linea = _buscar_linea_activa_por_id(pedido, _parse_linea_uuid(linea_id))
+        if not linea:
+            raise ComandaError('Línea no encontrada en la comanda activa', 404)
         linea.precio = precio_decimal
+    elif producto_id is not None:
+        lineas = (
+            pedido.lineas_activas()
+            .filter(PedidoLinea.producto_id == int(producto_id))
+            .all()
+        )
+        if not lineas:
+            raise ComandaError('Producto no encontrado en la comanda activa', 404)
+        for linea in lineas:
+            linea.precio = precio_decimal
+    else:
+        raise ComandaError('linea_id o producto_id requerido', 400)
 
     return persistir_cambios_comanda(pedido)
 

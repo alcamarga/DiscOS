@@ -215,9 +215,10 @@
                       </div>
                       @if (puedeEditarComanda) {
                         <div class="fila-producto-acciones">
-                          <button type="button" class="btn-cant restar" (click)="cambiarCantidadTrago(p.producto_id, 'restar')">-</button>
-                          <button type="button" class="btn-cant sumar" (click)="cambiarCantidadTrago(p.producto_id, 'sumar')">+</button>
-                          <button type="button" class="btn-precio-linea" (click)="cambiarPrecioTrago(p.producto_id, (p.precio || 0))">
+                          <button (click)="cambiarCantidadTrago(p.linea_id, 'restar')">-</button>
+                          <button (click)="cambiarCantidadTrago(p.linea_id, 'sumar')">+</button>
+                          
+                          <button class="btn-precio-editable" (click)="cambiarPrecioTrago(p.linea_id, p.precio)">
                             ${{ (p.cantidad * (p.precio || 0)) | number }}
                           </button>
                         </div>
@@ -288,13 +289,16 @@
                   }
                 </div>
                 <div class="fila-botones-pago">
-                  <button type="button" class="btn-pago-efectivo" (click)="abrirPagoEfectivo()"
+                  <!-- <button type="button" class="btn-pago-efectivo" (click)="abrirPagoEfectivo()"
                     [disabled]="cargandoAccionMesa || totalCuentaReal <= 0">
                     💰 Pagar en Efectivo
                   </button>
                   <button type="button" class="btn-pago-transf" (click)="cobrarYFacturarMesa('Transferencia')"
                     [disabled]="cargandoAccionMesa || totalCuentaReal <= 0">
                     📱 Pagar Transferencia
+                  </button>-->
+                  <button class="btn-pagar-directo" (click)="pagarMesaDirecto()" [disabled]="cargandoAccionMesa">
+                    Pagar Directo
                   </button>
                 </div>
               </div>

@@ -47,7 +47,8 @@
     "Fase C.3 Paso 2: MesasComponent tabs + modo dividir + pago por subcuenta",
     "Alerta bajo stock: stock_minimo en producto, GET /api/productos/bajo-stock (JWT)",
     "Frontend bajo stock: badge POS mesas + stockMinimo en inventario (2026-05-29)",
-    "ToastNotificationService + ToastContainerComponent alerta proactiva bajo stock (2026-05-29)"
+    "ToastNotificationService + ToastContainerComponent alerta proactiva bajo stock (2026-05-29)",
+    "POST /api/grupos/:id/pagar — pago directo de mesas unidas + liberación de anfitriona (2026-06-10)"
   ],
   "pending_tasks": [
     "Fase B.3: Desunir mesas (opcional futuro)",
@@ -64,7 +65,8 @@
     "Migración SQLite infra: config DATABASE_URL, database.py PRAGMAs, Uuid portable en pedido_linea (2026-05-29)",
     "Script migrate_pg_to_sqlite.py: ETL Postgres → seasons.db con conteo por tabla (2026-05-29)",
     "Documentación despliegue: README manual, CHECKLIST_AUDITORIA.md, GUIA_EMPAQUETADO.md (2026-05-29)",
-    "Backend bajo stock: stock_minimo DEFAULT 0, validación >= 0, endpoint /productos/bajo-stock (2026-05-29)"
+    "Backend bajo stock: stock_minimo DEFAULT 0, validación >= 0, endpoint /productos/bajo-stock (2026-05-29)",
+    "Fix Pagar Directo grupos: ruta POST /api/grupos/:id/pagar, cerrar_grupo libera anfitriona, UI resetea consumo y recarga mapa (2026-06-10)"
   ],
   "dev_credentials": {
     "admin": { "email": "admin@seasonsclub.com", "password": "admin1" },

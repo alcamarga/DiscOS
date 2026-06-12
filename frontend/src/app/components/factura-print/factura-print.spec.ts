@@ -1,17 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { FacturaPrint } from './factura-print';
+import { FacturaPrintComponent } from './factura-print.component';
 
-describe('FacturaPrint', () => {
-  let component: FacturaPrint;
-  let fixture: ComponentFixture<FacturaPrint>;
+describe('FacturaPrintComponent', () => {
+  let component: FacturaPrintComponent;
+  let fixture: ComponentFixture<FacturaPrintComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [FacturaPrint],
+      imports: [FacturaPrintComponent],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(FacturaPrint);
+    fixture = TestBed.createComponent(FacturaPrintComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

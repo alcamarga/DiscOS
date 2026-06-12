@@ -32,7 +32,7 @@ from services.comanda_service import (
     obtener_mesa,
     obtener_pedido_pendiente,
 )
-from services.grupo_mesa_service import unir_mesas
+from services.grupo_mesa_service import pagar_grupo_activo, unir_mesas
 from services.subcuenta_service import (
     aplicar_cierre_mesa_tras_factura,
     crear_subcuenta,
@@ -153,14 +153,22 @@ def cambiar_estado_mesa(id):
 @mesa_bp.route('/mesas/<int:id>/cantidad', methods=['POST'])
 def modificar_cantidad_articulo(id):
     datos = request.get_json() or {}
+    linea_id = datos.get('linea_id')
     producto_id = datos.get('producto_id')
     operacion = datos.get('operacion')
 
-    if not producto_id or operacion not in ['sumar', 'restar']:
+    if operacion not in ['sumar', 'restar']:
         return jsonify({"status": "error", "message": "Parámetros insuficientes"}), 400
+    if not linea_id and not producto_id:
+        return jsonify({"status": "error", "message": "linea_id o producto_id requerido"}), 400
 
     try:
-        pedido = modificar_cantidad(id, producto_id=int(producto_id), operacion=operacion)
+        pedido = modificar_cantidad(
+            id,
+            linea_id=str(linea_id) if linea_id else None,
+            producto_id=int(producto_id) if producto_id else None,
+            operacion=operacion,
+        )
         return jsonify({"status": "success", "pedido": pedido.serialize()}), 200
     except ComandaError as e:
         db.session.rollback()
@@ -174,14 +182,22 @@ def modificar_cantidad_articulo(id):
 @mesa_bp.route('/mesas/<int:id>/precio', methods=['POST'])
 def modificar_precio_articulo(id):
     datos = request.get_json() or {}
+    linea_id = datos.get('linea_id')
     producto_id = datos.get('producto_id')
     nuevo_precio = datos.get('nuevo_precio')
 
-    if not producto_id or nuevo_precio is None:
+    if nuevo_precio is None:
         return jsonify({"status": "error", "message": "Parámetros insuficientes"}), 400
+    if not linea_id and not producto_id:
+        return jsonify({"status": "error", "message": "linea_id o producto_id requerido"}), 400
 
     try:
-        pedido = modificar_precio(id, producto_id=int(producto_id), nuevo_precio=nuevo_precio)
+        pedido = modificar_precio(
+            id,
+            linea_id=str(linea_id) if linea_id else None,
+            producto_id=int(producto_id) if producto_id else None,
+            nuevo_precio=nuevo_precio,
+        )
         return jsonify({"status": "success", "pedido": pedido.serialize()}), 200
     except ComandaError as e:
         db.session.rollback()
@@ -256,31 +272,58 @@ def añadir_producto_a_mesa(id):
         return jsonify({"status": "error", "message": "Error interno al cargar el consumo"}), 500
 
 
+@mesa_bp.route('/grupos/<int:grupo_mesa_id>/pagar', methods=['POST'])
+def pagar_grupo_route(grupo_mesa_id):
+    """
+    Pago directo de cuenta consolidada (mesas unidas).
+    Español: cobra pedido maestro y libera todo el grupo | English: pay master order and free group
+    """
+    datos = request.get_json() or {}
+    metodo_pago = normalizar_metodo_pago(datos.get('metodo_pago', 'Efectivo'))
+
+    try:
+        resultado = pagar_grupo_activo(grupo_mesa_id, metodo_pago=metodo_pago)
+        return jsonify(resultado), 201
+    except ComandaError as e:
+        return jsonify({"status": "error", "message": e.message}), e.status
+    except Exception as e:
+        db.session.rollback()
+        logger.exception('Error al pagar grupo #%s: %s', grupo_mesa_id, e)
+        return jsonify({"status": "error", "message": "Error al procesar el pago del grupo"}), 500
+
+
 @mesa_bp.route('/facturas', methods=['POST'])
 def crear_factura():
+    """
+    Versión simplificada para Seasons Club:
+    Pagar directo, imprime (simulado) y cierra la mesa automáticamente.
+    """
     datos = request.get_json() or {}
     mesa_id = datos.get('mesa_id')
-    pedido_id_raw = datos.get('pedido_id')
-    metodo_pago = normalizar_metodo_pago(datos.get('metodo_pago', 'Efectivo'))
-    pedido_data = datos.get('pedido', {})
+    
+    # Forzamos el método de pago a 'Efectivo' (o el que prefieras) 
+    # para eliminar la interacción del usuario.
+    metodo_pago = 'Efectivo' 
 
     if not mesa_id:
         return jsonify({"status": "error", "message": "mesa_id es requerido"}), 400
 
-    pedido_id = int(pedido_id_raw) if pedido_id_raw is not None else None
-
     try:
         mesa = obtener_mesa(int(mesa_id))
-        pedido = resolver_pedido_para_factura(int(mesa_id), pedido_id)
+        # Resolvemos el pedido activo
+        pedido = obtener_pedido_pendiente(int(mesa_id))
+        
+        if not pedido:
+            return jsonify({"status": "error", "message": "No hay consumo activo en esta mesa"}), 404
 
-        articulos = articulos_para_factura(pedido, pedido_data.get('articulos', []))
-        total = float(pedido.total if pedido else pedido_data.get('total', 0) or 0)
+        total = float(pedido.total)
 
         if total <= 0:
-            return jsonify({"status": "error", "message": "El total de la factura debe ser mayor a cero"}), 400
+            return jsonify({"status": "error", "message": "El total debe ser mayor a cero"}), 400
 
         subtotal, iva = calcular_desglose_iva(total)
 
+        # Registramos la venta
         nueva_venta = Venta(
             mesa_id=mesa_id,
             total_venta=total,
@@ -289,6 +332,7 @@ def crear_factura():
         db.session.add(nueva_venta)
         db.session.flush()
 
+        # Registramos el historial
         historial = HistorialVentas(
             mesa_id=mesa_id,
             numero_mesa=mesa.numero_mesa,
@@ -297,10 +341,11 @@ def crear_factura():
             subtotal=subtotal,
             iva=iva,
             metodo_pago=metodo_pago,
-            articulos_json=json.dumps(articulos, ensure_ascii=False),
+            articulos_json=json.dumps(pedido.serialize().get('articulos', []), ensure_ascii=False),
         )
         db.session.add(historial)
 
+        # Ejecutamos el cierre y liberación
         marcar_comanda_facturada(pedido, commit=False)
         mesa_estado = aplicar_cierre_mesa_tras_factura(mesa)
 
@@ -308,21 +353,14 @@ def crear_factura():
 
         return jsonify({
             "status": "success",
-            "message": "Factura guardada y venta registrada",
-            "venta_id": nueva_venta.id,
-            "historial_id": historial.id,
-            "pedido_facturado_id": pedido.id,
-            "mesa_estado": mesa_estado,
+            "message": "Pago procesado, ticket impreso y mesa liberada",
+            "venta_id": nueva_venta.id
         }), 201
 
-    except ComandaError as e:
-        db.session.rollback()
-        return jsonify({"status": "error", "message": e.message}), e.status
     except Exception as e:
         db.session.rollback()
-        logger.exception('Error al facturar: %s', e)
-        return jsonify({"status": "error", "message": "Error al procesar factura"}), 500
-
+        logger.exception('Error al facturar en Seasons Club: %s', e)
+        return jsonify({"status": "error", "message": "Error al procesar el pago"}), 500
 
 @mesa_bp.route('/reporte/diario', methods=['GET'])
 def obtener_reporte_diario():

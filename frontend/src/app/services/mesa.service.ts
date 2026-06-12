@@ -114,13 +114,20 @@ export class MesaService {
     return this.http.post<unknown>(`${this.apiUrl}/${id}/agregar`, body);
   }
 
-  modificarCantidadMesa(mesaId: number, productoId: number, operacion: 'sumar' | 'restar'): Observable<unknown> {
-    return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/cantidad`, { producto_id: productoId, operacion });
+  modificarCantidadMesa(
+    mesaId: number,
+    lineaId: string,
+    operacion: 'sumar' | 'restar',
+  ): Observable<unknown> {
+    return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/cantidad`, {
+      linea_id: lineaId,
+      operacion,
+    });
   }
 
-  modificarPrecioMesa(mesaId: number, productoId: number, nuevoPrecio: number): Observable<unknown> {
+  modificarPrecioMesa(mesaId: number, lineaId: string, nuevoPrecio: number): Observable<unknown> {
     return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/precio`, {
-      producto_id: productoId,
+      linea_id: lineaId,
       nuevo_precio: nuevoPrecio,
     });
   }
@@ -155,22 +162,42 @@ export class MesaService {
     this.guardarConsumoLocal(mesaId, normalizarRespuestaConsumo(mesaId, res));
   }
 
-  sincronizarUnionEnCache(respuesta: RespuestaUnirMesas): void {
-    const consumoBase: RespuestaConsumoMesa = normalizarRespuestaConsumo(respuesta.mesa_anfitriona_id, {
-      mesa_id: respuesta.mesa_anfitriona_id,
+  sincronizarUnionEnCache(respuesta: RespuestaUnirMesas, mesaIdsFallback?: number[]): void {
+    const mesaIds = Array.isArray(respuesta.mesa_ids)
+      ? respuesta.mesa_ids
+      : Array.isArray(mesaIdsFallback)
+        ? mesaIdsFallback
+        : [];
+
+    const anfitrionaId =
+      respuesta.mesa_anfitriona_id ??
+      respuesta.grupo_mesa?.mesa_anfitriona_id ??
+      mesaIds[0];
+
+    if (anfitrionaId == null) {
+      return;
+    }
+
+    const consumoBase: RespuestaConsumoMesa = normalizarRespuestaConsumo(anfitrionaId, {
+      mesa_id: anfitrionaId,
       tiene_consumo: (respuesta.pedido.articulos?.length ?? 0) > 0,
       pedido: respuesta.pedido,
-      grupo_mesa_id: respuesta.grupo_mesa.id,
-      mesa_anfitriona_id: respuesta.mesa_anfitriona_id,
-      mesas_del_grupo: respuesta.mesa_ids,
-      numeros_mesas_grupo: respuesta.numeros_mesas,
+      grupo_mesa_id: respuesta.grupo_mesa?.id ?? null,
+      mesa_anfitriona_id: anfitrionaId,
+      mesas_del_grupo: mesaIds,
+      numeros_mesas_grupo: Array.isArray(respuesta.numeros_mesas) ? respuesta.numeros_mesas : [],
       es_grupo_activo: true,
       subcuentas: [],
       tiene_subcuentas: false,
       total_pendiente_mesa: respuesta.pedido.total ?? 0,
     });
 
-    for (const id of respuesta.mesa_ids) {
+    if (mesaIds.length === 0) {
+      this.guardarConsumoLocal(anfitrionaId, consumoBase);
+      return;
+    }
+
+    for (const id of mesaIds) {
       this.guardarConsumoLocal(id, { ...consumoBase, mesa_id: id });
     }
   }
@@ -254,5 +281,23 @@ export class MesaService {
 
   obtenerHistorialCierres(): Observable<unknown[]> {
     return this.http.get<unknown[]>(`${environment.apiUrl}/reporte/cierres`);
+  }
+
+  /**
+   * Pago directo: mesa individual → POST /api/facturas;
+   * grupo activo → POST /api/grupos/:grupoMesaId/pagar.
+   */
+  facturarMesaDirecto(
+    mesaId: number,
+    grupoMesaId?: number | null,
+  ): Observable<{ status: string; message?: string; venta_id?: number }> {
+    const url = grupoMesaId
+      ? `${environment.apiUrl}/grupos/${grupoMesaId}/pagar`
+      : this.facturasUrl;
+
+    return this.http.post<{ status: string; message?: string; venta_id?: number }>(
+      url,
+      { mesa_id: mesaId },
+    );
   }
 }

@@ -9,8 +9,8 @@
  * -------------------------------------------------------------
  */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { Subscription, finalize } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventarioService } from '../../services/inventario.service';
@@ -80,6 +80,9 @@ export class MesasComponent implements OnInit, OnDestroy {
   private intervaloCuentaMesa: ReturnType<typeof setInterval> | null = null;
   /** Evita que el polling pise una mutación POST en curso. */
   private mutacionCuentaEnCurso = false;
+
+  // Español: detección manual tras unir mesas | English: manual CD after merge
+  private readonly cdr = inject(ChangeDetectorRef);
 
   constructor(
     private mesaSrv: MesaService,
@@ -299,16 +302,21 @@ export class MesasComponent implements OnInit, OnDestroy {
     return `url("${segura}")`;
   }
 
-  cargarMesas(): void {
-    this.cargando = true;
+  cargarMesas(opciones?: { mostrarSpinner?: boolean }): void {
+    const mostrarSpinner = opciones?.mostrarSpinner !== false;
+    if (mostrarSpinner) {
+      this.cargando = true;
+    }
     this.mesaSrv.obtenerMesas().subscribe({
       next: (data) => {
         this.mesas = data;
         this.cargando = false;
+        this.cdr.detectChanges();
       },
       error: (err) => {
         console.error('Error mesas:', err);
         this.cargando = false;
+        this.cdr.detectChanges();
       },
     });
   }
@@ -377,7 +385,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   mesaEsSeleccionableUnion(m: Mesa): boolean {
-    return m.estado === 'OCUPADA' && !m.grupo_mesa_id;
+    return m.estado === 'OCUPADA';
   }
 
   clasesMesaGrid(m: Mesa): Record<string, boolean> {
@@ -424,24 +432,38 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   ejecutarUnionMesas(): void {
-    if (!this.puedeUnir || this.cargandoUnion || this.mesaAnfitrionaId == null) {
-      return;
-    }
+    if (!this.puedeUnir || this.cargandoUnion || this.mesaAnfitrionaId == null) return;
 
     const mesaIds = [...this.ordenSeleccionUnion];
     this.cargandoUnion = true;
     this.errorUnion = null;
+    this.cdr.detectChanges();
 
-    this.mesaSrv.unirMesasApi(mesaIds, this.mesaAnfitrionaId).subscribe({
-      next: (res) => {
-        this.mesaSrv.sincronizarUnionEnCache(res);
+    this.mesaSrv.unirMesasApi(mesaIds, this.mesaAnfitrionaId).pipe(
+      finalize(() => {
         this.cargandoUnion = false;
+        this.cdr.detectChanges();
+      }),
+    ).subscribe({
+      next: (res) => {
+        try {
+          this.mesaSrv.sincronizarUnionEnCache(res, mesaIds);
+        } catch (syncErr) {
+          console.error('Error al sincronizar unión en caché:', syncErr);
+        }
         this.cancelarModoUnir();
-        this.cargarMesas();
+        // Español: recarga mapa sin spinner global | English: refresh map without full-page spinner
+        this.cargarMesas({ mostrarSpinner: false });
+        this.toastNotification.mostrar({
+          titulo: 'Mesas unidas',
+          subtitulo: 'Tables merged successfully',
+          tipo: 'info',
+        });
+        this.cdr.detectChanges();
       },
       error: (err) => {
-        this.cargandoUnion = false;
         this.errorUnion = err?.error?.message ?? 'No se pudieron unir las mesas';
+        this.cdr.detectChanges();
       },
     });
   }
@@ -544,30 +566,36 @@ export class MesasComponent implements OnInit, OnDestroy {
     });
   }
 
-  cambiarCantidadTrago(productoId: number, operacion: 'sumar' | 'restar'): void {
-    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) return;
+  cambiarCantidadTrago(lineaId: string | undefined, operacion: 'sumar' | 'restar'): void {
+    if (!lineaId || !this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) {
+      return;
+    }
     const mesaId = this.mesaSeleccionada.id;
 
     this.mutacionCuentaEnCurso = true;
-    this.mesaSrv.modificarCantidadMesa(mesaId, productoId, operacion).subscribe({
+    this.mesaSrv.modificarCantidadMesa(mesaId, lineaId, operacion).subscribe({
       next: (res) => {
         this.mesaSrv.sincronizarPedidoDesdeRespuesta(mesaId, res);
         this.cargarCuentaDeMesa(mesaId, true);
         this.mutacionCuentaEnCurso = false;
       },
       error: () => {
-        this.aplicarCantidadLocal(mesaId, productoId, operacion);
+        this.aplicarCantidadLocal(mesaId, lineaId, operacion);
         this.mutacionCuentaEnCurso = false;
       },
     });
   }
 
-  private aplicarCantidadLocal(mesaId: number, productoId: number, operacion: 'sumar' | 'restar'): void {
+  private aplicarCantidadLocal(
+    mesaId: number,
+    lineaId: string,
+    operacion: 'sumar' | 'restar',
+  ): void {
     const key = `mesa_consumo_${mesaId}`;
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const consumo = JSON.parse(raw) as RespuestaConsumoMesa;
-    const prod = consumo.pedido.articulos.find((p) => p.producto_id === productoId);
+    const prod = consumo.pedido.articulos.find((p) => p.linea_id === lineaId);
     if (!prod) return;
     if (operacion === 'sumar') prod.cantidad++;
     else prod.cantidad = Math.max(0, prod.cantidad - 1);
@@ -580,37 +608,25 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.aplicarConsumoEnVista(consumo);
   }
 
-  cambiarPrecioTrago(productoId: number, precioActual: number): void {
-    if (!this.mesaSeleccionada || this.mutacionCuentaEnCurso || !this.puedeEditarComanda) return;
+  cambiarPrecioTrago(lineaId: string | undefined, precioActual: number): void {
+    if (!lineaId || !this.mesaSeleccionada) {
+      return;
+    }
+
     const nuevoPrecioStr = prompt(`Digite el nuevo precio:`, precioActual.toString());
-    if (nuevoPrecioStr === null || isNaN(parseFloat(nuevoPrecioStr))) return;
+    if (nuevoPrecioStr === null || isNaN(parseFloat(nuevoPrecioStr))) {
+      return;
+    }
+
     const nuevoPrecio = parseFloat(nuevoPrecioStr);
     const mesaId = this.mesaSeleccionada.id;
 
-    this.mutacionCuentaEnCurso = true;
-    this.mesaSrv.modificarPrecioMesa(mesaId, productoId, nuevoPrecio).subscribe({
-      next: (res) => {
-        this.mesaSrv.sincronizarPedidoDesdeRespuesta(mesaId, res);
+    this.mesaSrv.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio).subscribe({
+      next: () => {
         this.cargarCuentaDeMesa(mesaId, true);
-        this.mutacionCuentaEnCurso = false;
       },
-      error: () => {
-        const key = `mesa_consumo_${mesaId}`;
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          const consumo = JSON.parse(raw) as RespuestaConsumoMesa;
-          const prod = consumo.pedido.articulos.find((p) => p.producto_id === productoId);
-          if (prod) {
-            prod.precio = nuevoPrecio;
-            consumo.pedido.total = consumo.pedido.articulos.reduce(
-              (sum, p) => sum + p.precio * p.cantidad,
-              0,
-            );
-            localStorage.setItem(key, JSON.stringify(consumo));
-            this.aplicarConsumoEnVista(consumo);
-          }
-        }
-        this.mutacionCuentaEnCurso = false;
+      error: (err) => {
+        console.error('Error al modificar precio:', err);
       },
     });
   }
@@ -663,12 +679,8 @@ export class MesasComponent implements OnInit, OnDestroy {
 
   private finalizarFacturacionExitosa(): void {
     this.limpiarCacheConsumoActual();
-    this.detenerPollingCuentaMesa();
     this.cargandoAccionMesa = false;
-    this.mostrarModal = false;
-    this.mesaSeleccionada = null;
-    this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
-    this.reiniciarEstadoModalConsumo();
+    this.cerrarModal();
     this.cargarMesas();
   }
 
@@ -791,5 +803,58 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.mesaSeleccionada = null;
     this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
     this.reiniciarEstadoModalConsumo();
+  }
+  pagarMesaDirecto(): void {
+    if (!this.mesaSeleccionada || this.totalCuentaReal <= 0) {
+      this.toastNotification.mostrar({
+        titulo: 'Sin consumo',
+        subtitulo: 'No hay consumo para cobrar.',
+        tipo: 'warning',
+      });
+      return;
+    }
+
+    if (!confirm(`¿Confirmar pago total de $${this.totalCuentaReal.toLocaleString()}?`)) {
+      return;
+    }
+
+    const mesaId = this.mesaSeleccionada.id;
+    const grupoMesaId =
+      this.mesaSeleccionada.grupo_mesa_id ??
+      this.grupoActivo.grupo_mesa_id ??
+      null;
+    const snapshot = {
+      articulos: [...this.productosReales],
+      total: this.totalCuentaReal,
+    };
+    this.cargandoAccionMesa = true;
+
+    this.mesaSrv.facturarMesaDirecto(mesaId, grupoMesaId).subscribe({
+      next: () => {
+        this.toastNotification.mostrar({
+          titulo: 'Pago procesado',
+          subtitulo: grupoMesaId
+            ? 'Grupo cobrado y mesas liberadas'
+            : 'Payment completed successfully',
+          tipo: 'info',
+        });
+        this.imprimirFactura({ pedido: snapshot });
+        this.limpiarCacheConsumoActual();
+        this.cargandoAccionMesa = false;
+        this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
+        this.consumoActual = null;
+        this.cerrarModal();
+        this.cargarMesas();
+      },
+      error: (err) => {
+        console.error('Error al pagar directo:', err);
+        this.cargandoAccionMesa = false;
+        this.toastNotification.mostrar({
+          titulo: 'Error al cobrar',
+          subtitulo: err?.error?.message ?? 'No se pudo procesar el pago.',
+          tipo: 'warning',
+        });
+      },
+    });
   }
 }

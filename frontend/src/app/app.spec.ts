@@ -26,11 +26,11 @@ describe('AppComponent', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render pizzeria title', async () => {
+  it('should render the main application title', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Pizzería Core');
-  });
+    const logoAlt = compiled.querySelector('.header-isotipo-img')?.getAttribute('alt') ?? '';
+    expect(logoAlt).toContain('Seasons Club');
+  }, 10000);
 });

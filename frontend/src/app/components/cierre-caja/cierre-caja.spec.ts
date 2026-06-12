@@ -1,17 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { CierreCaja } from './cierre-caja';
+import { CierreCajaComponent } from './cierre-caja.component';
 
-describe('CierreCaja', () => {
-  let component: CierreCaja;
-  let fixture: ComponentFixture<CierreCaja>;
+describe('CierreCajaComponent', () => {
+  let component: CierreCajaComponent;
+  let fixture: ComponentFixture<CierreCajaComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [CierreCaja],
+      imports: [CierreCajaComponent],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(CierreCaja);
+    fixture = TestBed.createComponent(CierreCajaComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
