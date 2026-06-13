@@ -215,7 +215,7 @@
                       </div>
                       @if (puedeEditarComanda) {
                         <div class="fila-producto-acciones">
-                          <button (click)="cambiarCantidadTrago(p.linea_id, 'restar')">-</button>
+                          <button (click)="solicitarAccionSegura('restar', p.linea_id)">-</button>
                           <button (click)="cambiarCantidadTrago(p.linea_id, 'sumar')">+</button>
                           
                           <button class="btn-precio-editable" (click)="cambiarPrecioTrago(p.linea_id, p.precio)">

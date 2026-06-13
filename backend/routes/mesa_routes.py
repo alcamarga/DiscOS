@@ -295,57 +295,50 @@ def pagar_grupo_route(grupo_mesa_id):
 @mesa_bp.route('/facturas', methods=['POST'])
 def crear_factura():
     """
-    Versión simplificada para Seasons Club:
-    Pagar directo, imprime (simulado) y cierra la mesa automáticamente.
+    Fase C.2: factura pedido padre o subcuenta (pedido_id opcional).
+    Español: cierra solo el pedido indicado | English: bill parent or sub-account only
     """
     datos = request.get_json() or {}
     mesa_id = datos.get('mesa_id')
-    
-    # Forzamos el método de pago a 'Efectivo' (o el que prefieras) 
-    # para eliminar la interacción del usuario.
-    metodo_pago = 'Efectivo' 
+    pedido_id_raw = datos.get('pedido_id')
+    metodo_pago = normalizar_metodo_pago(datos.get('metodo_pago', 'Efectivo'))
 
     if not mesa_id:
         return jsonify({"status": "error", "message": "mesa_id es requerido"}), 400
 
     try:
         mesa = obtener_mesa(int(mesa_id))
-        # Resolvemos el pedido activo
-        pedido = obtener_pedido_pendiente(int(mesa_id))
-        
-        if not pedido:
-            return jsonify({"status": "error", "message": "No hay consumo activo en esta mesa"}), 404
+        pedido_id = int(pedido_id_raw) if pedido_id_raw is not None else None
+        pedido = resolver_pedido_para_factura(int(mesa_id), pedido_id)
 
         total = float(pedido.total)
-
         if total <= 0:
             return jsonify({"status": "error", "message": "El total debe ser mayor a cero"}), 400
 
         subtotal, iva = calcular_desglose_iva(total)
+        articulos = articulos_para_factura(pedido)
 
-        # Registramos la venta
         nueva_venta = Venta(
-            mesa_id=mesa_id,
+            mesa_id=mesa.id,
             total_venta=total,
             metodo_pago=metodo_pago,
         )
         db.session.add(nueva_venta)
         db.session.flush()
 
-        # Registramos el historial
         historial = HistorialVentas(
-            mesa_id=mesa_id,
+            mesa_id=mesa.id,
             numero_mesa=mesa.numero_mesa,
             venta_id=nueva_venta.id,
             total=total,
             subtotal=subtotal,
             iva=iva,
             metodo_pago=metodo_pago,
-            articulos_json=json.dumps(pedido.serialize().get('articulos', []), ensure_ascii=False),
+            articulos_json=json.dumps(articulos, ensure_ascii=False),
         )
         db.session.add(historial)
+        db.session.flush()
 
-        # Ejecutamos el cierre y liberación
         marcar_comanda_facturada(pedido, commit=False)
         mesa_estado = aplicar_cierre_mesa_tras_factura(mesa)
 
@@ -353,13 +346,19 @@ def crear_factura():
 
         return jsonify({
             "status": "success",
-            "message": "Pago procesado, ticket impreso y mesa liberada",
-            "venta_id": nueva_venta.id
+            "message": "Factura guardada y venta registrada",
+            "venta_id": nueva_venta.id,
+            "historial_id": historial.id,
+            "pedido_facturado_id": pedido.id,
+            "mesa_estado": mesa_estado,
         }), 201
 
+    except ComandaError as e:
+        db.session.rollback()
+        return jsonify({"status": "error", "message": e.message}), e.status
     except Exception as e:
         db.session.rollback()
-        logger.exception('Error al facturar en Seasons Club: %s', e)
+        logger.exception('Error al facturar mesa %s: %s', mesa_id, e)
         return jsonify({"status": "error", "message": "Error al procesar el pago"}), 500
 
 @mesa_bp.route('/reporte/diario', methods=['GET'])

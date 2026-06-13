@@ -66,7 +66,8 @@
     "Script migrate_pg_to_sqlite.py: ETL Postgres → seasons.db con conteo por tabla (2026-05-29)",
     "Documentación despliegue: README manual, CHECKLIST_AUDITORIA.md, GUIA_EMPAQUETADO.md (2026-05-29)",
     "Backend bajo stock: stock_minimo DEFAULT 0, validación >= 0, endpoint /productos/bajo-stock (2026-05-29)",
-    "Fix Pagar Directo grupos: ruta POST /api/grupos/:id/pagar, cerrar_grupo libera anfitriona, UI resetea consumo y recarga mapa (2026-06-10)"
+    "Fix Pagar Directo grupos: ruta POST /api/grupos/:id/pagar, cerrar_grupo libera anfitriona, UI resetea consumo y recarga mapa (2026-06-10)",
+    "Fix factura subcuenta: POST /facturas con pedido_id + mesa_estado; marcar_comanda sin liberar mesa; frontend refresca consumo antes de cambiar pestaña (2026-06-11)"
   ],
   "dev_credentials": {
     "admin": { "email": "admin@seasonsclub.com", "password": "admin1" },

@@ -13,19 +13,26 @@ import { environment } from '../../environments/environment';
 
 const CLAVE_TOKEN: string = 'access_token';
 const CLAVE_USUARIO: string = 'usuario';
-
-// Ajustamos la URL base. Si tu backend es http://localhost:5000, 
-// environment.apiUrl debe ser exactamente esa dirección.
 const API_URL: string = environment.apiUrl;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private http = inject(HttpClient);
+  
+  // PIN de seguridad para operaciones críticas
+  private readonly PIN_MAESTRO = '1982';
 
   public _sesion$: BehaviorSubject<SesionActiva | null> =
     new BehaviorSubject<SesionActiva | null>(this.cargarSesionGuardada());
 
   readonly sesionActiva$: Observable<SesionActiva | null> = this._sesion$.asObservable();
+
+  // --- MÉTODOS DE SEGURIDAD (PIN) ---
+  verificarPin(pin: string): boolean {
+    return pin === this.PIN_MAESTRO;
+  }
+
+  // --- MÉTODOS DE AUTENTICACIÓN ---
 
   estaAutenticado(): boolean {
     return this._sesion$.getValue() !== null;
@@ -35,11 +42,7 @@ export class AuthService {
     return this._sesion$.getValue()?.usuario ?? null;
   }
 
-  // --- MÉTODOS DE AUTENTICACIÓN ---
-
   iniciarSesion(credenciales: LoginCargaUtil): Observable<RespuestaAutenticacion> {
-    // Si tu backend tiene ruta /api/login, usa: `${API_URL}/api/login`
-    // Si tu backend es directo, usa: `${API_URL}/login`
     return this.http.post<RespuestaAutenticacion>(`${API_URL}/login`, credenciales).pipe(
       tap((resp) => this.registrarSesionLocal(resp))
     );

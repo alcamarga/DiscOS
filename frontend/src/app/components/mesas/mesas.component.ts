@@ -30,6 +30,7 @@ import {
 import { FacturaPrintComponent } from '../factura-print/factura-print.component';
 import { PagoComponent, ConfirmacionPagoEfectivo } from '../pago/pago.component';
 import { Producto, ProductoAlertaStock } from '../../models/producto.model';
+import { AuthService } from '../../services/auth.service';
 
 type ModoMapa = 'normal' | 'unir';
 
@@ -88,6 +89,7 @@ export class MesasComponent implements OnInit, OnDestroy {
     private mesaSrv: MesaService,
     public inventarioService: InventarioService,
     private toastNotification: ToastNotificationService,
+    private authSrv: AuthService,
   ) { }
 
   get enModoUnir(): boolean {
@@ -705,6 +707,7 @@ export class MesasComponent implements OnInit, OnDestroy {
     const mesaId = this.mesaSeleccionada.id;
     const snapshot = { ...this.pedidoVistaActivo };
     this.cargandoAccionMesa = true;
+    this.mutacionCuentaEnCurso = true;
 
     this.mesaSrv.facturarMesa(mesaId, metodoPago, this.opcionesFacturaActiva()).subscribe({
       next: (resp: RespuestaFacturaMesa) => {
@@ -713,20 +716,41 @@ export class MesasComponent implements OnInit, OnDestroy {
         });
 
         if (resp.mesa_estado === 'LIBRE') {
+          this.mutacionCuentaEnCurso = false;
           this.finalizarFacturacionExitosa();
           return;
         }
 
-        this.cargandoAccionMesa = false;
-        if (!this.esPestanaPrincipal) {
-          this.pestanaActiva = 'principal';
-        }
-        this.cargarCuentaDeMesa(mesaId, true);
+        this.refrescarConsumoTrasFacturaParcial(mesaId);
       },
       error: (err) => {
         console.error('Error crítico en facturación:', err);
         this.cargandoAccionMesa = false;
+        this.mutacionCuentaEnCurso = false;
         alert(err?.error?.message ?? 'No se pudo completar el pago. Verifique conexión.');
+      },
+    });
+  }
+
+  /**
+   * Tras cobrar una subcuenta: recarga GET /consumo y solo entonces vuelve a la pestaña principal.
+   * Español: evita flash de cuenta principal vacía | English: avoid empty parent flash after partial pay
+   */
+  private refrescarConsumoTrasFacturaParcial(mesaId: number): void {
+    this.subCuentaMesa?.unsubscribe();
+    this.subCuentaMesa = this.mesaSrv.obtenerConsumoMesa(mesaId).subscribe({
+      next: (res) => {
+        this.mesaSrv.sincronizarConsumoCompleto(mesaId, res);
+        this.pestanaActiva = 'principal';
+        this.aplicarConsumoEnVista(res);
+        this.cargandoAccionMesa = false;
+        this.mutacionCuentaEnCurso = false;
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.cargandoAccionMesa = false;
+        this.mutacionCuentaEnCurso = false;
+        alert('Pago registrado, pero no se pudo refrescar la comanda. Reabra la mesa.');
       },
     });
   }
@@ -828,27 +852,73 @@ export class MesasComponent implements OnInit, OnDestroy {
       total: this.totalCuentaReal,
     };
     this.cargandoAccionMesa = true;
+    this.mutacionCuentaEnCurso = true;
 
-    this.mesaSrv.facturarMesaDirecto(mesaId, grupoMesaId).subscribe({
-      next: () => {
+    // Fase C: si hay grupo activo, pagar grupo consolidado;
+    // si no, facturar el pedido de la pestaña activa (padre o subcuenta).
+    if (grupoMesaId) {
+      this.mesaSrv.facturarMesaDirecto(mesaId, grupoMesaId).subscribe({
+        next: () => {
+          this.toastNotification.mostrar({
+            titulo: 'Pago procesado',
+            subtitulo: 'Grupo cobrado y mesas liberadas',
+            tipo: 'info',
+          });
+          this.imprimirFactura({ pedido: snapshot });
+          this.limpiarCacheConsumoActual();
+          this.cargandoAccionMesa = false;
+          this.mutacionCuentaEnCurso = false;
+          this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
+          this.consumoActual = null;
+          this.cerrarModal();
+          this.cargarMesas();
+        },
+        error: (err) => {
+          console.error('Error al pagar grupo:', err);
+          this.cargandoAccionMesa = false;
+          this.mutacionCuentaEnCurso = false;
+          this.toastNotification.mostrar({
+            titulo: 'Error al cobrar',
+            subtitulo: err?.error?.message ?? 'No se pudo procesar el pago.',
+            tipo: 'warning',
+          });
+        },
+      });
+      return;
+    }
+
+    // Mesa individual: usar facturarMesa con pedidoId de la pestaña activa
+    const opciones = this.opcionesFacturaActiva();
+    this.mesaSrv.facturarMesa(mesaId, 'Efectivo', opciones).subscribe({
+      next: (resp) => {
+        this.imprimirFactura({ pedido: snapshot });
+
+        if (resp.mesa_estado === 'LIBRE') {
+          this.toastNotification.mostrar({
+            titulo: 'Pago procesado',
+            subtitulo: 'Mesa liberada correctamente',
+            tipo: 'info',
+          });
+          this.limpiarCacheConsumoActual();
+          this.cargandoAccionMesa = false;
+          this.mutacionCuentaEnCurso = false;
+          this.cerrarModal();
+          this.cargarMesas();
+          return;
+        }
+
+        // Pago parcial: refrescar consumo y quedarse en la mesa
         this.toastNotification.mostrar({
-          titulo: 'Pago procesado',
-          subtitulo: grupoMesaId
-            ? 'Grupo cobrado y mesas liberadas'
-            : 'Payment completed successfully',
+          titulo: 'Pago registrado',
+          subtitulo: 'Cuenta parcial cobrada',
           tipo: 'info',
         });
-        this.imprimirFactura({ pedido: snapshot });
-        this.limpiarCacheConsumoActual();
-        this.cargandoAccionMesa = false;
-        this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
-        this.consumoActual = null;
-        this.cerrarModal();
-        this.cargarMesas();
+        this.refrescarConsumoTrasFacturaParcial(mesaId);
       },
       error: (err) => {
         console.error('Error al pagar directo:', err);
         this.cargandoAccionMesa = false;
+        this.mutacionCuentaEnCurso = false;
         this.toastNotification.mostrar({
           titulo: 'Error al cobrar',
           subtitulo: err?.error?.message ?? 'No se pudo procesar el pago.',
@@ -856,5 +926,20 @@ export class MesasComponent implements OnInit, OnDestroy {
         });
       },
     });
+  }
+  solicitarAccionSegura(accion: 'restar' | 'eliminar', lineaId: any) {
+    const pin = prompt("Ingrese PIN de seguridad de 4 dígitos:");
+    
+    if (this.authSrv.verificarPin(pin || '')) {
+      if (accion === 'restar') {
+        this.cambiarCantidadTrago(lineaId, 'restar');
+      }
+    } else {
+      this.toastNotification.mostrar({ 
+        titulo: 'Acceso Denegado', 
+        subtitulo: 'PIN incorrecto', 
+        tipo: 'warning' 
+      });
+    }
   }
 }

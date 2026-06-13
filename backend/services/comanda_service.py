@@ -262,12 +262,26 @@ def obtener_consumo_mesa(mesa_id: int) -> dict:
     mesa = obtener_mesa(mesa_id)
     pedido = obtener_pedido_pendiente(mesa_id)
     meta_grupo = metadatos_grupo_para_mesa(mesa)
-    meta_subcuentas = metadatos_subcuentas_para_consumo(pedido)
+
+    # Fase C: si el padre está facturado, buscarlo de todas formas para
+    # listar subcuentas pendientes que aún deben cobrarse.
+    pedido_ref = pedido
+    if not pedido_ref:
+        pedido_ref = (
+            Pedido.query.filter(
+                Pedido.mesa_id == mesa_id,
+                Pedido.tipo.in_([Pedido.TIPO_INDIVIDUAL, Pedido.TIPO_MAESTRA]),
+            )
+            .order_by(Pedido.id.desc())
+            .first()
+        )
+
+    meta_subcuentas = metadatos_subcuentas_para_consumo(pedido_ref)
 
     if not pedido:
         return {
             'mesa_id': mesa_id,
-            'tiene_consumo': False,
+            'tiene_consumo': bool(meta_subcuentas.get('tiene_subcuentas')),
             'pedido': {'total': 0.0, 'articulos': []},
             **meta_grupo,
             **meta_subcuentas,
@@ -294,8 +308,18 @@ def articulos_para_factura(pedido: Pedido | None, fallback: list | None = None) 
 
 
 def marcar_comanda_facturada(pedido: Pedido, *, commit: bool = True) -> Pedido:
-    """Cierra comanda: líneas activas → facturada, pedido → facturado."""
-    for linea in pedido.lineas_activas().all():
+    """
+    Factura exclusivamente las líneas del pedido recibido (padre o subcuenta).
+    El estado de la mesa lo resuelve aplicar_cierre_mesa_tras_factura() en la ruta.
+    """
+    lineas_a_facturar = PedidoLinea.query.filter(
+        PedidoLinea.pedido_id == pedido.id,
+        PedidoLinea.estado_linea == PedidoLinea.ESTADO_ACTIVA,
+    ).all()
+
+    for linea in lineas_a_facturar:
         linea.estado_linea = PedidoLinea.ESTADO_FACTURADA
+
     pedido.estado = 'facturado'
+
     return persistir_cambios_comanda(pedido, commit=commit)
