@@ -9,7 +9,8 @@
  * -------------------------------------------------------------
  */
 
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -31,13 +32,14 @@ import { FacturaPrintComponent } from '../factura-print/factura-print.component'
 import { PagoComponent, ConfirmacionPagoEfectivo } from '../pago/pago.component';
 import { Producto, ProductoAlertaStock } from '../../models/producto.model';
 import { AuthService } from '../../services/auth.service';
+import { ImpuestosService } from '../../services/impuestos.service';
 
 type ModoMapa = 'normal' | 'unir';
 
 @Component({
   selector: 'app-mesas',
   standalone: true,
-  imports: [CommonModule, FormsModule, FacturaPrintComponent, PagoComponent],
+  imports: [CommonModule, FormsModule, FacturaPrintComponent, PagoComponent, RouterLink],
   templateUrl: './mesas.component.html',
   styleUrls: ['./mesas.component.scss']
 })
@@ -56,6 +58,10 @@ export class MesasComponent implements OnInit, OnDestroy {
   cargandoUnion = false;
   errorUnion: string | null = null;
   private ordenSeleccionUnion: number[] = [];
+
+  /** Fase 2 — UX: toggle de visibilidad del valor total (oculto por defecto). */
+  totalVisible = false;
+  private totalVisibleTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /** Snapshot completo de GET /consumo (padre + subcuentas). */
   consumoActual: RespuestaConsumoMesa | null = null;
@@ -81,9 +87,14 @@ export class MesasComponent implements OnInit, OnDestroy {
   private intervaloCuentaMesa: ReturnType<typeof setInterval> | null = null;
   /** Evita que el polling pise una mutación POST en curso. */
   private mutacionCuentaEnCurso = false;
+  cargandoEliminarSubcuenta = false;
 
   // Español: detección manual tras unir mesas | English: manual CD after merge
   private readonly cdr = inject(ChangeDetectorRef);
+
+  private impuestosSrv = inject(ImpuestosService);
+  /** Tasa de IVA desde API: 0 = impuestos desactivados por configuración */
+  private tasaIva = 0;
 
   constructor(
     private mesaSrv: MesaService,
@@ -159,6 +170,24 @@ export class MesasComponent implements OnInit, OnDestroy {
     );
   }
 
+  /**
+   * Fase 1 (v2) — ¿Hay subcuentas pendientes asociadas a la cuenta principal?
+   * Si es así, NO se permite pagar la cuenta principal.
+   */
+  get tieneSubcuentasPendientes(): boolean {
+    return (this.consumoActual?.subcuentas?.length ?? 0) > 0;
+  }
+
+  /**
+   * Fase 1 (v2) — ¿se permite pagar la cuenta activa actual?
+   * - Subcuentas → siempre permitido.
+   * - Cuenta principal → solo si NO hay subcuentas pendientes.
+   */
+  get puedePagarCuentaActiva(): boolean {
+    if (!this.esPestanaPrincipal) return true;
+    return !this.tieneSubcuentasPendientes;
+  }
+
   get hayAlertasBajoStock(): boolean {
     return this.alertasBajoStock.length > 0;
   }
@@ -167,13 +196,83 @@ export class MesasComponent implements OnInit, OnDestroy {
     return this.alertasBajoStock.length;
   }
 
+  /** Fase 2 — Gestión de Impuestos: Desglose de impuestos calculado desde la cuenta activa. */
+  get desgloseImpuestos(): { subtotal: number; iva: number; totalCategoria: number; tasaIva: number } | null {
+    if (this.totalCuentaReal <= 0 || this.tasaIva <= 0) return null;
+    const factor = 1 + this.tasaIva / 100;
+    const subtotal = Math.round((this.totalCuentaReal / factor) * 100) / 100;
+    const iva = Math.round((this.totalCuentaReal - subtotal) * 100) / 100;
+    return { subtotal, iva, totalCategoria: this.totalCuentaReal, tasaIva: this.tasaIva };
+  }
+
+  /** Fase 2 — UX: Alterna visibilidad del total de la cuenta activa. */
+  toggleTotalVisibilidad(): void {
+    this.totalVisible = !this.totalVisible;
+    this.gestionarTimeoutTotalVisible();
+  }
+
+  /**
+   * Fase 2 — UX: Gestiona el timeout de auto-ocultación del total.
+   * Si se reveló, programa ocultación a los 10s.
+   * Si se ocultó, limpia el timeout pendiente.
+   */
+  private gestionarTimeoutTotalVisible(): void {
+    if (this.totalVisibleTimeout !== null) {
+      clearTimeout(this.totalVisibleTimeout);
+      this.totalVisibleTimeout = null;
+    }
+    if (this.totalVisible) {
+      this.totalVisibleTimeout = setTimeout(() => {
+        this.totalVisible = false;
+        this.totalVisibleTimeout = null;
+      }, 10000);
+    }
+  }
+
+  /**
+   * Fase 2 — UX: Oculta el total automáticamente al perder foco (cambio de pestaña/ventana).
+   */
+  @HostListener('document:visibilitychange', ['$event'])
+  @HostListener('window:blur')
+  onVisibilityChange(): void {
+    if (document.hidden && this.totalVisible) {
+      this.totalVisible = false;
+      this.gestionarTimeoutTotalVisible();
+    }
+  }
+
+  /**
+   * Fase 2 — UX: Retorna el total formateado o censurado (****)
+   * según el estado de totalVisible.
+   */
+  totalFormateado(valor: number): string {
+    if (this.totalVisible) {
+      return '$' + Math.round(valor).toLocaleString('es-CO');
+    }
+    return '••••';
+  }
+
   ngOnInit(): void {
     this.cargarMesas();
     this.cargarMenuBarra();
     this.cargarAlertasBajoStock();
+    this.cargarTasaIva();
     this.subCatalogo = this.inventarioService.productosChanged$.subscribe(() => {
       this.sincronizarMenuBarra();
       this.cargarAlertasBajoStock();
+    });
+  }
+
+  /** Fase 2 — Gestión de Impuestos: carga tasa IVA desde API. Si no hay activos, tasa=0 (sin desglose). */
+  private cargarTasaIva(): void {
+    this.impuestosSrv.listar().subscribe({
+      next: (res) => {
+        const iva = (res.impuestos ?? []).find((i) => i.nombre.toLowerCase() === 'iva' && i.activo);
+        this.tasaIva = (iva && iva.tasa > 0) ? iva.tasa : 0;
+      },
+      error: () => {
+        this.tasaIva = 0;  // Sin conexión → 0 = ocultar desglose
+      },
     });
   }
 
@@ -181,6 +280,10 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.subCatalogo?.unsubscribe();
     this.subCuentaMesa?.unsubscribe();
     this.detenerPollingCuentaMesa();
+    if (this.totalVisibleTimeout !== null) {
+      clearTimeout(this.totalVisibleTimeout);
+      this.totalVisibleTimeout = null;
+    }
   }
 
   private aplicarConsumoEnVista(res: RespuestaConsumoMesa): void {
@@ -221,6 +324,8 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.pestanaActiva = pestana;
     this.cancelarModoDividir();
     this.actualizarVistaPestanaActiva();
+    this.totalVisible = false;
+    this.gestionarTimeoutTotalVisible();
   }
 
   activarModoDividir(): void {
@@ -479,6 +584,8 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.mesaSeleccionada = m;
     this.reiniciarEstadoModalConsumo();
     this.consumoActual = crearConsumoVacio(m.id);
+    this.totalVisible = false;
+    this.gestionarTimeoutTotalVisible();
     this.mostrarModal = true;
     this.cargarCuentaDeMesa(m.id);
     this.iniciarPollingCuentaMesa();
@@ -615,6 +722,19 @@ export class MesasComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Fase 1 — PIN de seguridad: pedir código antes de editar precio
+    const pin = prompt('Ingrese PIN de seguridad de 4 dígitos:');
+    if (pin === null) return;  // usuario canceló
+
+    if (!this.authSrv.verificarPin(pin || '')) {
+      this.toastNotification.mostrar({
+        titulo: 'Acceso Denegado',
+        subtitulo: 'PIN incorrecto. No autorizado para modificar precios.',
+        tipo: 'warning',
+      });
+      return;
+    }
+
     const nuevoPrecioStr = prompt(`Digite el nuevo precio:`, precioActual.toString());
     if (nuevoPrecioStr === null || isNaN(parseFloat(nuevoPrecioStr))) {
       return;
@@ -623,12 +743,23 @@ export class MesasComponent implements OnInit, OnDestroy {
     const nuevoPrecio = parseFloat(nuevoPrecioStr);
     const mesaId = this.mesaSeleccionada.id;
 
-    this.mesaSrv.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio).subscribe({
+    // Enviar PIN al backend para validación secundaria (defensa en profundidad)
+    this.mesaSrv.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio, pin).subscribe({
       next: () => {
+        this.toastNotification.mostrar({
+          titulo: 'Precio actualizado',
+          subtitulo: 'El precio se modificó correctamente.',
+          tipo: 'info',
+        });
         this.cargarCuentaDeMesa(mesaId, true);
       },
       error: (err) => {
-        console.error('Error al modificar precio:', err);
+        const msg = err?.error?.message ?? 'Error al modificar el precio';
+        this.toastNotification.mostrar({
+          titulo: 'Error',
+          subtitulo: msg,
+          tipo: 'warning',
+        });
       },
     });
   }
@@ -653,6 +784,10 @@ export class MesasComponent implements OnInit, OnDestroy {
   abrirPagoEfectivo(): void {
     if (!this.mesaSeleccionada || this.totalCuentaReal <= 0) {
       alert('No hay consumo para cobrar en esta mesa.');
+      return;
+    }
+    if (!this.puedePagarCuentaActiva) {
+      alert('No se puede cerrar la cuenta principal mientras existan subcuentas pendientes');
       return;
     }
     this.mostrarModalPago = true;
@@ -827,12 +962,27 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.mesaSeleccionada = null;
     this.grupoActivo = { ...CONSUMO_GRUPO_VACIO };
     this.reiniciarEstadoModalConsumo();
+    this.totalVisible = false;
+    if (this.totalVisibleTimeout !== null) {
+      clearTimeout(this.totalVisibleTimeout);
+      this.totalVisibleTimeout = null;
+    }
   }
   pagarMesaDirecto(): void {
     if (!this.mesaSeleccionada || this.totalCuentaReal <= 0) {
       this.toastNotification.mostrar({
         titulo: 'Sin consumo',
         subtitulo: 'No hay consumo para cobrar.',
+        tipo: 'warning',
+      });
+      return;
+    }
+
+    // Fase 1 (v2) — No permitir pagar la cuenta principal si hay subcuentas pendientes
+    if (!this.puedePagarCuentaActiva) {
+      this.toastNotification.mostrar({
+        titulo: 'Subcuentas pendientes',
+        subtitulo: 'No se puede cerrar la cuenta principal mientras existan subcuentas pendientes',
         tipo: 'warning',
       });
       return;
@@ -927,6 +1077,52 @@ export class MesasComponent implements OnInit, OnDestroy {
       },
     });
   }
+  /**
+   * Fase 2 — UX: Elimina (cancela) una subcuenta pendiente y devuelve sus líneas al pedido padre.
+   * Solo funciona si la subcuenta NO ha sido pagada.
+   */
+  eliminarSubcuenta(subcuentaId: number | undefined, event: Event): void {
+    if (!subcuentaId || !this.mesaSeleccionada || this.cargandoEliminarSubcuenta) return;
+
+    // Consejo de Cami: confirmación para evitar accidentes del mesero
+    const sub = this.consumoActual?.subcuentas.find(s => s.id === subcuentaId);
+    const etiqueta = sub?.etiqueta?.trim() || `Subcuenta #${subcuentaId}`;
+    if (!confirm(`¿Estás seguro de eliminar "${etiqueta}"?
+
+Sus líneas volverán a la cuenta principal. Esta acción no se puede deshacer si la subcuenta ya fue pagada.`)) {
+      return;
+    }
+
+    event.stopPropagation();
+    const mesaId = this.mesaSeleccionada.id;
+    this.cargandoEliminarSubcuenta = true;
+    this.mutacionCuentaEnCurso = true;
+
+    this.mesaSrv.eliminarSubcuentaApi(mesaId, subcuentaId).subscribe({
+      next: () => {
+        this.cargandoEliminarSubcuenta = false;
+        this.mutacionCuentaEnCurso = false;
+        this.toastNotification.mostrar({
+          titulo: 'Subcuenta eliminada',
+          subtitulo: 'Las líneas volvieron a la cuenta principal.',
+          tipo: 'info',
+        });
+        this.pestanaActiva = 'principal';
+        this.cargarCuentaDeMesa(mesaId, true);
+      },
+      error: (err) => {
+        this.cargandoEliminarSubcuenta = false;
+        this.mutacionCuentaEnCurso = false;
+        const msg = err?.error?.message ?? 'No se pudo eliminar la subcuenta';
+        this.toastNotification.mostrar({
+          titulo: 'Error',
+          subtitulo: msg,
+          tipo: 'warning',
+        });
+      },
+    });
+  }
+
   solicitarAccionSegura(accion: 'restar' | 'eliminar', lineaId: any) {
     const pin = prompt("Ingrese PIN de seguridad de 4 dígitos:");
     

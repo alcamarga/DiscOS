@@ -125,10 +125,15 @@ export class MesaService {
     });
   }
 
-  modificarPrecioMesa(mesaId: number, lineaId: string, nuevoPrecio: number): Observable<unknown> {
+  /**
+   * Modifica el precio de una línea. Requiere PIN de seguridad.
+   * El PIN se valida tanto en frontend (UX) como en backend (seguridad).
+   */
+  modificarPrecioMesa(mesaId: number, lineaId: string, nuevoPrecio: number, pin: string): Observable<unknown> {
     return this.http.post<unknown>(`${this.apiUrl}/${mesaId}/precio`, {
       linea_id: lineaId,
       nuevo_precio: nuevoPrecio,
+      pin: pin,
     });
   }
 
@@ -272,15 +277,28 @@ export class MesaService {
     return this.http.post<unknown>(`${environment.apiUrl}/reporte/cierre`, {});
   }
 
-  obtenerHistorialVentas(mesaId?: number): Observable<unknown> {
-    const url = mesaId
-      ? `${environment.apiUrl}/historial-ventas?mesa_id=${mesaId}`
-      : `${environment.apiUrl}/historial-ventas`;
-    return this.http.get<unknown>(url);
+  /**
+   * Historial de ventas con paginación.
+   * Retorna { total, limit, offset, registros }.
+   */
+  obtenerHistorialVentas(mesaId?: number, limite = 50, offset = 0): Observable<any> {
+    let url = `${environment.apiUrl}/historial-ventas?limite=${limite}&offset=${offset}`;
+    if (mesaId) {
+      url += `&mesa_id=${mesaId}`;
+    }
+    return this.http.get<any>(url);
   }
 
   obtenerHistorialCierres(): Observable<unknown[]> {
     return this.http.get<unknown[]>(`${environment.apiUrl}/reporte/cierres`);
+  }
+
+  /**
+   * Elimina (cancela) una subcuenta pendiente y devuelve sus líneas al pedido padre.
+   * Fase 2 — UX: Gestión de divisiones de cuentas.
+   */
+  eliminarSubcuentaApi(mesaId: number, subcuentaId: number): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/${mesaId}/subcuentas/${subcuentaId}`);
   }
 
   /**

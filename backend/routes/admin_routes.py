@@ -7,6 +7,7 @@ from models.receta import Receta
 from flask_cors import cross_origin
 import jwt as pyjwt
 from password_utils import hash_password
+from services.csrf_service import csrf_required
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -58,6 +59,7 @@ def _asignar_contrasena_hash(usuario: Usuario, plain_password: str) -> tuple[dic
 # --- RUTAS DE USUARIOS / EMPLEADOS ---
 @admin_bp.route('/usuarios', methods=['GET', 'POST', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def gestionar_usuarios():
     if flask_request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -106,6 +108,7 @@ def gestionar_usuarios():
 
 @admin_bp.route('/usuarios/<int:usuario_id>', methods=['PUT', 'DELETE', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def gestionar_usuario_id(usuario_id):
     if flask_request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -174,6 +177,7 @@ def gestionar_usuario_id(usuario_id):
 
 @admin_bp.route('/usuarios/<int:usuario_id>/reset-password', methods=['POST', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def reset_password_usuario(usuario_id):
     if flask_request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -201,6 +205,7 @@ def reset_password_usuario(usuario_id):
 
 @admin_bp.route('/usuarios/<int:usuario_id>/rol', methods=['PATCH', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def cambiar_rol_usuario(usuario_id):
     if flask_request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -234,6 +239,7 @@ def cambiar_rol_usuario(usuario_id):
 @admin_bp.route('/insumos', methods=['GET', 'POST', 'OPTIONS'])
 @admin_bp.route('/insumos/<int:insumo_id>', methods=['PUT', 'DELETE', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def gestionar_insumos(insumo_id=None):
     if flask_request.method == 'OPTIONS': return jsonify({}), 200
     
@@ -300,6 +306,7 @@ def gestionar_insumos(insumo_id=None):
 # --- RUTAS DE PIZZAS / PRODUCTOS ---
 @admin_bp.route('/pizzas', methods=['GET', 'POST', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def get_pizzas():
     if flask_request.method == 'OPTIONS': return jsonify({}), 200
     
@@ -337,6 +344,7 @@ def get_pizzas():
 
 @admin_bp.route('/pizzas/<int:pizza_id>', methods=['PUT', 'DELETE', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def gestionar_producto_especifico(pizza_id):
     if flask_request.method == 'OPTIONS': return jsonify({}), 200
     
@@ -393,6 +401,7 @@ def gestionar_producto_especifico(pizza_id):
 # --- RUTAS DE RECETAS ---
 @admin_bp.route('/pizzas/<int:pizza_id>/receta', methods=['GET', 'POST', 'OPTIONS'])
 @cross_origin()
+@csrf_required
 def gestionar_receta(pizza_id):
     if flask_request.method == 'OPTIONS': return jsonify({}), 200
     tamano = flask_request.args.get('size', 'Pequeña')

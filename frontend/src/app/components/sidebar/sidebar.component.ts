@@ -21,16 +21,20 @@ export class SidebarComponent {
     return this.auth.isAdmin();
   }
 
-  // Nueva función para validar acceso a usuarios con PIN
-  validarAccesoUsuarios() {
-    const pin = prompt("Por favor, ingrese el PIN de seguridad:");
-    
+  // Validación con PIN para vistas sensibles
+  validarAcceso(ruta: string, etiqueta: string) {
+    const pin = prompt(`Ingrese PIN de seguridad para acceder a ${etiqueta}:`);
     if (this.auth.verificarPin(pin || '')) {
-      this.router.navigate(['/usuarios']);
+      this.router.navigate([ruta]);
       this.cerrar();
     } else {
       alert("Acceso denegado: PIN incorrecto.");
     }
+  }
+
+  // Reutiliza la validación genérica con PIN
+  validarAccesoUsuarios() {
+    this.validarAcceso('/usuarios', 'Usuarios');
   }
 
   cerrar() {

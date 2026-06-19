@@ -1,0 +1,73 @@
+<div class="auditoria-container report-container" id="auditoria">
+
+  <div class="filtros no-print">
+    <label for="filtro-accion">Filtrar por acción</label>
+    <select id="filtro-accion" [(ngModel)]="filtroAccion">
+      <option [ngValue]="null">Todas las acciones</option>
+      <option *ngFor="let a of accionesDisponibles" [ngValue]="a">
+        {{ traducirAccion(a) }}
+      </option>
+    </select>
+    <button type="button" class="btn-secundario" (click)="limpiarFiltro()" [disabled]="!filtroAccion">
+      Limpiar
+    </button>
+    <button type="button" class="btn-primario" (click)="cargarAuditoria()" [disabled]="cargando">
+      {{ cargando ? 'Cargando...' : 'Actualizar' }}
+    </button>
+    <button type="button" class="btn-primario" (click)="imprimir()" [disabled]="!registros.length">
+      Imprimir
+    </button>
+  </div>
+
+  <div *ngIf="error" class="alerta-error no-print">{{ error }}</div>
+
+  <div *ngIf="cargando" class="estado-carga no-print">
+    <p>Cargando registro de auditoría...</p>
+  </div>
+
+  <div *ngIf="!cargando && !error && registros.length === 0" class="estado-vacio no-print">
+    <p>No hay eventos de auditoría registrados.</p>
+  </div>
+
+  <div *ngIf="!cargando && registrosFiltrados.length > 0" class="zona-reporte-impresion report-container">
+    <div class="encabezado-reporte-impresion">
+      <h2>Seasons Club — Auditoría de Seguridad</h2>
+      <p>
+        {{ registrosFiltrados.length }} registro(s)
+        <span *ngIf="filtroAccion"> · Filtro: {{ traducirAccion(filtroAccion) }}</span>
+        · Total en BD: {{ total }}
+      </p>
+    </div>
+
+    <div class="tabla-wrapper tabla-auditoria-scroll">
+      <table class="tabla-auditoria">
+        <thead>
+          <tr>
+            <th class="col-fecha">Fecha</th>
+            <th class="col-usuario">Usuario</th>
+            <th class="col-accion">Acción</th>
+            <th class="col-detalle">Detalle</th>
+            <th class="col-ip no-print">IP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let r of registrosFiltrados">
+            <td class="col-fecha">{{ formatearFecha(r.timestamp) }}</td>
+            <td class="col-usuario">
+              {{ r.usuario_email || '—' }}
+              <span *ngIf="r.usuario_id" class="id-aux">(#{{ r.usuario_id }})</span>
+            </td>
+            <td class="col-accion">
+              <span class="badge-auditoria" [ngClass]="'badge-' + r.accion">
+                {{ traducirAccion(r.accion) }}
+              </span>
+            </td>
+            <td class="col-detalle">{{ parsearDetalle(r.detalle) }}</td>
+            <td class="col-ip no-print">{{ r.ip_address || '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>

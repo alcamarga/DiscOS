@@ -130,6 +130,145 @@ Los estilos de impresión ocultan explícitamente header, sidebar, botones y `.n
 
 ---
 
+## Fase 1 — Seguridad y Control (v2 — ajuste post-cliente)
+
+### Regla definitiva: Subcuentas libres, cuenta principal bloqueada hasta que estén pagadas
+
+**Contexto del ajuste (v2):**
+El cliente aclaró la operativa real del club:
+- Los clientes en subcuentas pagan sus consumos individuales primero.
+- La cuenta principal (consumo del anfitrión/mesa) se cierra al final.
+- La mesa se libera solo cuando la cuenta principal se paga.
+
+**Reglas de negocio:**
+1. ✅ Subcuentas → se pagan en cualquier momento, sin restricción del padre.
+2. ❌ Cuenta principal → NO se puede pagar si existen subcuentas pendientes.
+3. ✅ Mesa → pasa a `LIBRE` ÚNICAMENTE cuando se paga la cuenta principal.
+
+**Cambio técnico en backend:**
+
+`resolver_pedido_para_factura()` (subcuenta_service.py):
+- Subcuentas: se devuelven sin validación adicional (pago libre).
+- Cuenta principal: nueva función `_validar_sin_subcuentas_pendientes()` lanza error 400
+  si hay subcuentas pendientes asociadas.
+
+`aplicar_cierre_mesa_tras_factura()`:
+- Ahora recibe `pedido_facturado` como parámetro.
+- Solo libera la mesa si el pedido facturado es de tipo `individual` o `maestra`.
+- Si es subcuenta → la mesa sigue `OCUPADA`.
+- Se eliminó `cuenta_mesa_totalmente_saldada()` (ya no es necesaria).
+
+**Cambio técnico en frontend (`mesas.component`):**
+- Eliminada propiedad `cuentaPrincipalLiquidada`.
+- Nueva propiedad `tieneSubcuentasPendientes` → true si `consumoActual.subcuentas.length > 0`.
+- `puedePagarCuentaActiva` ahora retorna:
+  - `true` en pestaña de subcuenta (siempre).
+  - `!tieneSubcuentasPendientes` en pestaña principal.
+- Aviso visual ⚠️ naranja en pestaña principal si hay subcuentas pendientes.
+- Mensajes de error alineados con el copy del cliente.
+
+### PIN de seguridad para modificar precios
+
+**Motivación:** Restringir la edición de precios en comandas a personal autorizado,
+reutilizando el mismo PIN maestro `'1982'` que ya protegía otras operaciones (restar productos, gestión de usuarios).
+
+**Cambio técnico en backend:**
+- `config.py`: Nueva constante `PIN_SEGURIDAD = '1982'`.
+- `mesa_routes.py` → `modificar_precio_articulo()`: Ahora lee el campo `pin` del body.
+  Si no coincide con `PIN_SEGURIDAD`, retorna 403 Forbidden.
+
+**Cambio técnico en frontend:**
+- `mesa.service.ts` → `modificarPrecioMesa()`: Nuevo parámetro `pin` que se envía al backend.
+- `mesas.component.ts` → `cambiarPrecioTrago()`: Ahora:
+  1. Pide el PIN vía `prompt()` (reutilizando `authSrv.verificarPin()`).
+  2. Si el PIN es incorrecto → toast de error y aborta.
+  3. Si el PIN es correcto → pide el nuevo precio y envía el PIN al backend.
+  4. En caso de error 403 del backend → toast con el mensaje.
+
+**Arquitectura de defensa en profundidad:**
+- Capa 1 (UX): Frontend valida PIN localmente con `verificarPin()` antes de mostrar el prompt de precio.
+- Capa 2 (Seguridad): Backend valida el PIN de nuevo, impidiendo peticiones maliciosas directas a la API.
+
+---
+
+---
+
+## Fase 2 — Seguridad Reforzada: Protección CSRF (Double Submit Cookie)
+
+### Motivación
+
+Proteger las rutas POST/PATCH/PUT/DELETE contra ataques Cross-Site Request Forgery.
+Aunque el sistema usa JWT en header `Authorization: Bearer` (lo que reduce el riesgo CSRF
+significativamente frente a cookies de sesión), la defensa en profundidad es una buena práctica
+para un POS en producción.
+
+### Estrategia: Double Submit Cookie
+
+El token CSRF viaja en **cookie + header** sin estado en servidor:
+
+| Componente | Rol |
+|------------|-----|
+| Cookie `csrf_token` | Establecida por el backend en TODAS las respuestas (`@app.after_request`) |
+| Header `X-CSRF-Token` | El frontend lo replica desde la cookie en cada petición mutante |
+| Decorador `@csrf_required` | Compara cookie vs header; 403 si no coinciden |
+| `SameSite=Strict` | El navegador no envía la cookie en peticiones cross-site |
+
+### Archivos creados
+
+| Archivo | Propósito |
+|---------|-----------|
+| `backend/services/csrf_service.py` | `generar_csrf_token()` (HMAC-SHA256 firmado), `validar_csrf_token()`, decorador `@csrf_required` |
+| `frontend/src/app/interceptors/csrf.interceptor.ts` | Interceptor Angular que replica la cookie en header `X-CSRF-Token` |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+|---------|--------|
+| `backend/app.py` | `@app.after_request` establece cookie `csrf_token` en TODAS las respuestas; CORS con `expose_headers=['X-CSRF-Token']` |
+| `backend/routes/mesa_routes.py` | `@csrf_required` en todas las rutas POST/PATCH/DELETE (12 decoradores) |
+| `backend/routes/admin_routes.py` | `@csrf_required` en usuarios, insumos, pizzas, recetas |
+| `backend/routes/producto_routes.py` | `@csrf_required` en CRUD, stock, imagen |
+| `backend/auth.py` | `@csrf_required` en login y logout |
+| `frontend/src/app/app.config.ts` | Registro de `csrfInterceptor` en `withInterceptors([authInterceptor, csrfInterceptor])` |
+
+### Flujo completo
+
+```
+1. Usuario carga la app → GET /index.html → respuesta incluye Set-Cookie: csrf_token=<token>
+2. Usuario hace login → POST /api/login con cookie csrf_token + header X-CSRF-Token
+3. Backend @csrf_required compara cookie vs header → coinciden → login exitoso
+4. Usuario agrega producto → POST /api/mesas/1/agregar con X-CSRF-Token
+5. Backend @csrf_required valida → 200 OK
+6. Atacante externo intenta POST sin cookie ni header → 403 Forbidden
+```
+
+### Configuración de la cookie
+
+| Propiedad | Valor | Razón |
+|-----------|-------|-------|
+| `httponly` | `False` | El frontend (JS) necesita leerla para replicarla en header |
+| `samesite` | `Strict` | El navegador no la envía en peticiones cross-site |
+| `secure` | `False` (dev) / `True` (prod) | Solo HTTPS en producción |
+| `max_age` | 3600 (1 hora) | Rotación periódica del token |
+| `path` | `/` | Disponible en toda la app |
+
+### Rutas protegidas por blueprint
+
+| Blueprint | Rutas protegidas |
+|-----------|-----------------|
+| `mesa_bp` | `POST /mesas/unir`, `POST /mesas/:id/separar`, `DELETE /mesas/:id/subcuentas/:id`, `PATCH /mesas/:id/estado`, `POST /mesas/:id/cantidad`, `POST /mesas/:id/precio`, `POST /mesas/:id/agregar`, `POST /grupos/:id/pagar`, `POST /facturas`, `POST /reporte/cierre` |
+| `auth_bp` | `POST /login`, `POST /logout` |
+| `admin_bp` | `POST /usuarios`, `PUT /usuarios/:id`, `DELETE /usuarios/:id`, `POST /usuarios/:id/reset-password`, `PATCH /usuarios/:id/rol`, `POST /insumos`, `PUT /insumos/:id`, `DELETE /insumos/:id`, `POST /pizzas`, `PUT /pizzas/:id`, `DELETE /pizzas/:id`, `POST /pizzas/:id/receta` |
+| `producto_blueprint` | `POST /productos`, `PUT /productos/:id`, `DELETE /productos/:id`, `PATCH /productos/:id/stock`, `POST /productos/:id/imagen` |
+
+### Rutas NO protegidas (GET y OPTIONS nunca se validan)
+
+El decorador `@csrf_required` salta automáticamente los métodos `GET`, `HEAD` y `OPTIONS`.
+Esto es intencional: estas peticiones no mutan datos y el preflight CORS (OPTIONS)
+no tiene cookie disponible (SameSite bloquea el envío cross-site).
+
+---
+
 ## Roadmap (mejoras futuras, no bloqueantes)
 
 - Migraciones versionadas (Alembic).

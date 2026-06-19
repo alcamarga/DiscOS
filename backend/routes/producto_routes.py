@@ -7,6 +7,7 @@ from flask import Blueprint, current_app, jsonify, request
 from werkzeug.utils import secure_filename
 from database import db
 from models.producto import Producto
+from services.csrf_service import csrf_required
 
 producto_blueprint = Blueprint('productos', __name__)
 logger = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ def productos_bajo_stock():
 
 
 @producto_blueprint.route('/productos', methods=['GET', 'POST', 'OPTIONS'])
+@csrf_required
 def gestionar_productos():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -91,6 +93,7 @@ def gestionar_productos():
 
 
 @producto_blueprint.route('/productos/<int:id>', methods=['PUT', 'DELETE', 'OPTIONS'])
+@csrf_required
 def gestionar_producto_por_id(id: int):
     if request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -132,6 +135,7 @@ def gestionar_producto_por_id(id: int):
 
 
 @producto_blueprint.route('/productos/<int:id>/stock', methods=['PATCH', 'OPTIONS'])
+@csrf_required
 def actualizar_stock(id: int):
     if request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -159,6 +163,7 @@ def actualizar_stock(id: int):
 
 
 @producto_blueprint.route('/productos/<int:id>/imagen', methods=['POST', 'OPTIONS'])
+@csrf_required
 def subir_imagen_producto(id: int):
     if request.method == 'OPTIONS':
         return jsonify({}), 200

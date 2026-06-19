@@ -1,6 +1,8 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MesaService } from '../../services/mesa.service';
+import { AuthService } from '../../services/auth.service';
+import { ToastNotificationService } from '../../services/toast-notification.service';
 import { ImpresionReporteUtil } from '../../utils/impresion-reporte.util';
 
 export interface CierreHistorial {
@@ -28,6 +30,9 @@ export class CierreCajaComponent implements OnInit {
   cargandoHistorial = false;
   cerrando = false;
   error: string | null = null;
+
+  private authSrv = inject(AuthService);
+  private toastNotification = inject(ToastNotificationService);
 
   constructor(private mesaService: MesaService) { }
 
@@ -73,7 +78,25 @@ export class CierreCajaComponent implements OnInit {
       return;
     }
 
-    if (!confirm('¿Confirmar cierre de caja? Las ventas posteriores contarán para la siguiente jornada.')) {
+    // Fase 2 — Seguridad: PIN antes de cerrar caja
+    const pin = prompt('Ingrese PIN de seguridad para realizar el cierre de caja:');
+    if (pin === null) return;
+    if (!this.authSrv.verificarPin(pin || '')) {
+      this.toastNotification.mostrar({
+        titulo: 'Acceso Denegado',
+        subtitulo: 'PIN incorrecto. Cierre de caja cancelado.',
+        tipo: 'warning',
+      });
+      return;
+    }
+
+    // Confirmación con consejo de Cami: dos capas de seguridad
+    if (!confirm(`¿Confirmar cierre de caja?
+
+Total: $${Math.round(this.reporte.total || 0).toLocaleString('es-CO')}
+Ventas: ${this.reporte.cantidad_ventas}
+
+Las ventas posteriores contarán para la siguiente jornada.`)) {
       return;
     }
 

@@ -279,10 +279,17 @@ def obtener_consumo_mesa(mesa_id: int) -> dict:
     meta_subcuentas = metadatos_subcuentas_para_consumo(pedido_ref)
 
     if not pedido:
+        pedido_data: dict = {'total': 0.0, 'articulos': []}
+        if pedido_ref:
+            # Fase 1 — exponer estado del padre aunque esté facturado,
+            # para que el frontend sepa que la cuenta principal ya fue liquidada.
+            pedido_data['estado'] = pedido_ref.estado
+            pedido_data['id'] = pedido_ref.id
+            pedido_data['tipo'] = pedido_ref.tipo
         return {
             'mesa_id': mesa_id,
             'tiene_consumo': bool(meta_subcuentas.get('tiene_subcuentas')),
-            'pedido': {'total': 0.0, 'articulos': []},
+            'pedido': pedido_data,
             **meta_grupo,
             **meta_subcuentas,
         }

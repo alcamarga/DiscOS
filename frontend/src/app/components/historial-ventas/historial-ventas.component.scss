@@ -154,3 +154,74 @@
     background: #1e3a8a;
   }
 }
+
+/* Paginación */
+.paginacion-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+  border: 1px solid #374151;
+}
+
+.pagina-info {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.pagina-botones {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  button {
+    background: #1f2937;
+    border: 1px solid #374151;
+    color: #e5e7eb;
+    padding: 6px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: all 0.2s;
+
+    &:hover:not(:disabled) {
+      background: #374151;
+      border-color: #8a2be2;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.pagina-numeros {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.btn-pagina {
+  min-width: 32px;
+  text-align: center;
+
+  &.activa {
+    background: #8a2be2 !important;
+    border-color: #a855f7 !important;
+    color: white !important;
+    font-weight: 800;
+  }
+}
+
+.pagina-ellipsis {
+  color: #6b7280;
+  padding: 0 2px;
+  font-size: 0.85rem;
+}

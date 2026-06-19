@@ -20,13 +20,18 @@ from models.venta import Venta
 from models.corte_caja import CorteCaja
 from models.historial_ventas import HistorialVentas
 from models.user import User
+from models.auditoria import Auditoria
+from models.impuesto import Impuesto, CategoriaImpuesto
 
 # 2. IMPORTAR RUTAS
 from routes.admin_routes import admin_bp
 from auth import auth_bp
 from routes.mesa_routes import mesa_bp
 from routes.producto_routes import producto_blueprint
+from routes.impuesto_routes import impuesto_bp
+from routes.bar_routes import bar_bp
 from db_schema import ensure_producto_costo_unitario, ensure_producto_stock_minimo
+from services.csrf_service import generar_csrf_token
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -39,12 +44,36 @@ if not os.path.exists(UPLOAD_FOLDER):
     os.makedirs(UPLOAD_FOLDER)
 
 # CONFIGURACIÓN CORS REFORZADA
-CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
+CORS(app,
+     resources={r"/api/*": {"origins": "*"}},
+     supports_credentials=True,
+     expose_headers=['X-CSRF-Token'],
+)
 
 @app.before_request
 def handle_preflight():
     if request.method == "OPTIONS":
         return '', 200
+
+
+@app.after_request
+def establecer_csrf_cookie(response):
+    """
+    Fase 2 — Seguridad Reforzada: Establece la cookie csrf_token
+    en TODAS las respuestas (incluyendo HTML, assets, etc.) para que
+    el frontend siempre tenga un token válido antes del primer POST.
+    """
+    token = generar_csrf_token()
+    response.set_cookie(
+        'csrf_token',
+        value=token,
+        max_age=3600,        # 1 hora
+        path='/',
+        samesite='Strict',
+        httponly=False,       # Necesario: JS del frontend debe leerla
+        secure=False,         # True en producción con HTTPS
+    )
+    return response
 
 configure_db(app)
 
@@ -53,6 +82,8 @@ app.register_blueprint(admin_bp, url_prefix='/api')
 app.register_blueprint(auth_bp, url_prefix='/api')
 app.register_blueprint(mesa_bp, url_prefix='/api')
 app.register_blueprint(producto_blueprint, url_prefix='/api')
+app.register_blueprint(impuesto_bp, url_prefix='/api')
+app.register_blueprint(bar_bp, url_prefix='/api')
 
 # --- RUTA PARA SERVIR LAS IMÁGENES ---
 @app.route('/static/uploads/<filename>')
@@ -143,5 +174,8 @@ if __name__ == '__main__':
             for i in range(1, 21):
                 db.session.add(Mesa(numero_mesa=i, estado='LIBRE'))
             db.session.commit()
+
+        from services.impuesto_service import seed_impuestos_default
+        seed_impuestos_default()
 
     app.run(debug=True, host='0.0.0.0', port=5000)

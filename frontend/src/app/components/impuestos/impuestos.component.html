@@ -1,0 +1,119 @@
+<div class="impuestos-container">
+  <div class="encabezado">
+    <h2>💰 Gestión de Impuestos</h2>
+    <p class="subtitulo">Configura IVA, Impoconsumo y otros impuestos aplicables</p>
+  </div>
+
+  @if (cargando) {
+    <p class="texto-carga">Cargando impuestos...</p>
+  }
+
+  @if (!cargando) {
+    <div class="barra-acciones">
+      <button class="btn-crear" (click)="iniciarCreacion()" [disabled]="creando">
+        + Nuevo impuesto
+      </button>
+    </div>
+
+    <!-- Formulario crear/editar -->
+    @if (creando) {
+      <div class="formulario-impuesto">
+        <h3>{{ editId ? 'Editar' : 'Nuevo' }} impuesto</h3>
+        <div class="form-grid">
+          <div class="campo">
+            <label>Nombre</label>
+            <input type="text" [(ngModel)]="formNombre" placeholder="Ej: IVA, Impoconsumo" />
+          </div>
+          <div class="campo">
+            <label>Tasa (%)</label>
+            <input type="number" step="0.01" min="0" [(ngModel)]="formTasa" placeholder="19" />
+          </div>
+          <div class="campo">
+            <label>
+              <input type="checkbox" [(ngModel)]="formGlobal" />
+              Global (aplica a todos los productos)
+            </label>
+          </div>
+          <div class="campo">
+            <label>
+              <input type="checkbox" [(ngModel)]="formActivo" />
+              Activo
+            </label>
+          </div>
+          @if (!formGlobal) {
+            <div class="campo categoria-campo">
+              <label>Categorías (separadas por coma)</label>
+              <input type="text" [(ngModel)]="formCategorias" placeholder="Ej: Licores, Botellas" />
+              <div class="sugerencias-categorias">
+                @for (cat of categoriasSugeridas; track cat) {
+                  <span class="chip-categoria" (click)="formCategorias = formCategorias ? formCategorias + ', ' + cat : cat">
+                    +{{ cat }}
+                  </span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+        <div class="form-acciones">
+          <button class="btn-guardar" (click)="guardar()" [disabled]="guardando">
+            {{ guardando ? 'Guardando...' : 'Guardar' }}
+          </button>
+          <button class="btn-cancelar" (click)="cancelarEdicion()">Cancelar</button>
+        </div>
+      </div>
+    }
+
+    <!-- Tabla de impuestos -->
+    <div class="tabla-impuestos">
+      <table>
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Tasa</th>
+            <th>Tipo</th>
+            <th>Categorías</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (imp of impuestos; track imp.id) {
+            <tr>
+              <td><strong>{{ imp.nombre }}</strong></td>
+              <td>{{ imp.tasa }}%</td>
+              <td>{{ imp.global_flag ? '🌐 Global' : '📂 Por categoría' }}</td>
+              <td>
+                @if (imp.categorias?.length) {
+                  <div class="tags-categorias">
+                    @for (cat of imp.categorias; track cat) {
+                      <span class="tag-categoria">{{ cat }}</span>
+                    }
+                  </div>
+                } @else {
+                  <span class="texto-muted">—</span>
+                }
+              </td>
+              <td>
+                <span class="badge-estado" [class.activo]="imp.activo" [class.inactivo]="!imp.activo">
+                  {{ imp.activo ? 'Activo' : 'Inactivo' }}
+                </span>
+              </td>
+              <td class="acciones">
+                <button class="btn-editar" (click)="iniciarEdicion(imp)" title="Editar">✏️</button>
+                <button class="btn-eliminar" (click)="eliminar(imp)" title="Eliminar">🗑️</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="texto-vacio">No hay impuestos configurados.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="info-seed">
+      <p>💡 Los impuestos por defecto (IVA 19% global + Impoconsumo 8% para licores) se crean automáticamente al iniciar el backend si no existen.</p>
+    </div>
+  }
+</div>

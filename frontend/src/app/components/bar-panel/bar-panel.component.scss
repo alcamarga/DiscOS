@@ -1,0 +1,331 @@
+/* ============================================================
+   🍸 PANEL DE BAR — SEASONS CLUB
+   Full-screen dark theme optimized for bar tablet/monitor
+   ============================================================ */
+
+.bar-panel {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: linear-gradient(135deg, #0a0a0f 0%, #1a0a2e 50%, #0d0d1a 100%);
+  color: #f0f0f0;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: box-shadow 0.3s ease;
+
+  &.alerta-activa {
+    box-shadow: inset 0 0 60px rgba(168, 85, 247, 0.15);
+  }
+}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+
+.bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  backdrop-filter: blur(8px);
+}
+
+.bar-header-left {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    background: linear-gradient(90deg, #a855f7, #6366f1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin: 0;
+    letter-spacing: 1px;
+  }
+}
+
+.bar-meta {
+  font-size: 0.85rem;
+  color: #9ca3af;
+}
+
+.bar-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ultima-act {
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+
+.btn-recargar {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e5e7eb;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1.2rem;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover:not(:disabled) {
+    background: rgba(168, 85, 247, 0.2);
+    border-color: #a855f7;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+/* ============================================================
+   ALERTA NUEVA COMANDA
+   ============================================================ */
+
+.alerta-nueva {
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.2), rgba(99, 102, 241, 0.2));
+  border: 1px solid #a855f7;
+  color: #d8b4fe;
+  text-align: center;
+  padding: 10px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 1rem;
+  animation: pulse-alerta 0.5s ease-in-out 3;
+}
+
+@keyframes pulse-alerta {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* ============================================================
+   LOADING / ERROR
+   ============================================================ */
+
+.bar-loading,
+.bar-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 12px;
+  color: #9ca3af;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(168, 85, 247, 0.2);
+  border-top-color: #a855f7;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ============================================================
+   GRID DE COMANDAS
+   ============================================================ */
+
+.comandas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  flex: 1;
+  align-content: start;
+}
+
+.comanda-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: all 0.2s ease;
+  display: flex;
+  flex-direction: column;
+
+  &:hover {
+    border-color: rgba(168, 85, 247, 0.3);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  /* Demorada (>15min) */
+  &.demorada {
+    border-color: rgba(245, 158, 11, 0.4);
+    background: rgba(245, 158, 11, 0.06);
+
+    .mesa-tiempo { color: #f59e0b; }
+  }
+
+  /* Crítica (>30min) */
+  &.critica {
+    border-color: rgba(239, 68, 68, 0.5);
+    background: rgba(239, 68, 68, 0.08);
+    animation: border-glow 2s ease-in-out infinite;
+
+    .mesa-tiempo { color: #ef4444; }
+  }
+}
+
+@keyframes border-glow {
+  0%, 100% { border-color: rgba(239, 68, 68, 0.5); }
+  50% { border-color: rgba(239, 68, 68, 0.9); }
+}
+
+/* Encabezado de card */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.card-mesa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mesa-numero {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #a855f7;
+}
+
+.mesa-tiempo {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  font-weight: 500;
+
+  &.rojo {
+    color: #f59e0b;
+  }
+}
+
+.card-articulos-count {
+  font-size: 0.75rem;
+  color: #6b7280;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+/* Body: lista de artículos */
+.card-body {
+  padding: 8px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.articulo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.art-cantidad {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fbbf24;
+  min-width: 24px;
+  text-align: right;
+}
+
+.art-nombre {
+  font-size: 0.9rem;
+  color: #e5e7eb;
+  flex: 1;
+}
+
+/* Footer: total */
+.card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.total-label {
+  font-size: 0.8rem;
+  color: #9ca3af;
+}
+
+.total-valor {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #10b981;
+}
+
+/* ============================================================
+   ESTADO VACÍO
+   ============================================================ */
+
+.sin-comandas {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  text-align: center;
+  color: #9ca3af;
+
+  .sin-icono {
+    font-size: 3rem;
+    margin-bottom: 12px;
+  }
+
+  h2 {
+    font-size: 1.3rem;
+    color: #e5e7eb;
+    margin: 0 0 8px;
+  }
+
+  p {
+    font-size: 0.9rem;
+    color: #6b7280;
+    margin: 0;
+    max-width: 400px;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+
+@media (min-width: 1200px) {
+  .comandas-grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .bar-panel { padding: 8px; }
+  .bar-header { flex-direction: column; gap: 8px; align-items: flex-start; }
+  .bar-header-left { flex-wrap: wrap; }
+  .comandas-grid { grid-template-columns: 1fr; }
+}

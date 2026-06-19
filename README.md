@@ -278,7 +278,80 @@ La jornada **no reinicia a medianoche**. Se define por el último `corte_caja`. 
 
 ---
 
-## 8. Variables de entorno
+## 8. Gestión de Impuestos Configurables
+
+El sistema permite configurar impuestos (IVA, Impoconsumo) desde una tabla en base de datos,
+sin hardcodear tasas en el código. Los cambios se reflejan al instante.
+
+### Estrategia
+
+| Componente | Descripción |
+|------------|-------------|
+| Tabla `impuesto` | Almacena nombre, tasa (%), si es global o por categoría, activo/inactivo |
+| Tabla `categoria_impuesto` | Asigna impuestos a categorías específicas de productos |
+| Seed automático | IVA 19% (global) + Impoconsumo 8% (Licores/Botellas/Cocteles) al iniciar |
+| Admin UI | CRUD completo en `/impuestos` con PIN de seguridad |
+
+### API
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| `GET` | `/api/impuestos` | Listar todos los impuestos (admin JWT) |
+| `POST` | `/api/impuestos` | Crear impuesto (admin + CSRF) |
+| `PUT` | `/api/impuestos/:id` | Actualizar impuesto (admin + CSRF) |
+| `DELETE` | `/api/impuestos/:id` | Eliminar impuesto (admin + CSRF) |
+
+### Archivos involucrados
+
+- `backend/models/impuesto.py` — modelo ORM
+- `backend/services/impuesto_service.py` — cálculo dinámico, seed
+- `backend/routes/impuesto_routes.py` — CRUD endpoints
+- `frontend/src/app/models/impuesto.model.ts` — interfaz TypeScript
+- `frontend/src/app/services/impuestos.service.ts` — servicio HTTP
+- `frontend/src/app/components/impuestos/` — componente admin
+
+### Desglose en ticket
+
+Cuando el usuario revela el total (toggle de visibilidad), el ticket muestra:
+- Subtotal (sin IVA)
+- IVA (tasa configurable vía DB)
+- Total (con impuestos incluidos)
+
+---
+
+## 9. Seguridad Reforzada — Protección CSRF
+
+El sistema implementa **Double Submit Cookie Pattern** (OWASP recomendado para SPAs)
+para proteger todas las rutas POST/PATCH/PUT/DELETE contra ataques CSRF.
+
+### Estrategia
+
+| Componente | Descripción |
+|------------|-------------|
+| Cookie `csrf_token` | Establecida por el backend en TODAS las respuestas, firmada con HMAC-SHA256 |
+| Header `X-CSRF-Token` | El frontend replica la cookie aquí en cada petición mutante |
+| Decorador `@csrf_required` | Backend valida que cookie === header; 403 si no |
+| `SameSite=Strict` | El navegador bloquea la cookie en peticiones cross-site |
+
+### Rutas protegidas
+
+Todas las rutas POST/PATCH/PUT/DELETE bajo `/api/*` requieren un token CSRF válido.
+Los métodos GET, HEAD y OPTIONS no se validan (no mutan datos).
+
+### Archivos involucrados
+
+- `backend/services/csrf_service.py` — generación, validación y decorador
+- `backend/app.py` — middleware `@app.after_request` que establece la cookie
+- `frontend/src/app/interceptors/csrf.interceptor.ts` — interceptor Angular que replica cookie → header
+
+### Nota para despliegue
+
+La cookie CSRF se establece con `secure=False` por defecto (HTTP). En producción con HTTPS,
+cambiar a `secure=True` en `backend/app.py` dentro de la función `establecer_csrf_cookie()`.
+
+---
+
+## 9. Variables de entorno
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
@@ -299,14 +372,18 @@ Base URL: `http://localhost:5000/api`
 | `GET` | `/mesas` | Lista de mesas |
 | `GET` | `/mesas/:id/consumo` | Cuenta abierta (polling) |
 | `POST` | `/mesas/:id/agregar` | Agregar producto |
+| `POST` | `/mesas/:id/precio` | Modificar precio de artículo (requiere `pin` en body, 403 si inválido) |
+| `GET` | `/auditoria` | Historial de auditoría (admin JWT, paginado `?limite=&offset=`) |
 | `POST` | `/mesas/:id/separar` | Crear subcuenta |
 | `POST` | `/mesas/unir` | Unir mesas |
-| `POST` | `/facturas` | Facturar (opcional `pedido_id` subcuenta) |
+| `POST` | `/facturas` | Facturar (opcional `pedido_id` subcuenta; requiere cuenta principal liquidada primero) |
 | `GET` | `/reporte/diario` | Totales jornada actual |
 | `POST` | `/reporte/cierre` | Corte de caja |
-| `GET` | `/historial-ventas` | Historial filtrable |
+| `GET` | `/historial-ventas` | Historial filtrable (?limite=&offset=&mesa_id=) · Exportar a Excel desde frontend con SheetJS |
 | `GET/POST` | `/usuarios` | CRUD usuarios (admin) |
 | `GET` | `/productos` | Catálogo / inventario |
+| `DELETE` | `/mesas/:id/subcuentas/:id` | Eliminar subcuenta pendiente (Fase 2 UX) |
+| `GET` | `/auditoria` | Historial de auditoría (admin JWT, paginado) |
 
 Documentación técnica subcuentas: [docs/fase_c_backend.md](docs/fase_c_backend.md)
 

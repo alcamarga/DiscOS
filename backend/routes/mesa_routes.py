@@ -13,7 +13,7 @@
 import json
 import logging
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from database import db
 from models.mesa import Mesa
@@ -36,6 +36,7 @@ from services.grupo_mesa_service import pagar_grupo_activo, unir_mesas
 from services.subcuenta_service import (
     aplicar_cierre_mesa_tras_factura,
     crear_subcuenta,
+    eliminar_subcuenta,
     resolver_pedido_para_factura,
 )
 from services.reporte_service import (
@@ -43,6 +44,22 @@ from services.reporte_service import (
     calcular_desglose_iva,
     normalizar_metodo_pago,
 )
+from services.csrf_service import csrf_required
+from services.auditoria_service import (
+    ACCION_APERTURA_MESA,
+    ACCION_CIERRE_MESA,
+    ACCION_CIERRE_CAJA,
+    ACCION_CAMBIO_PRECIO,
+    ACCION_CREAR_SUBCUENTA,
+    ACCION_ELIMINAR_SUBCUENTA,
+    ACCION_PAGO_FACTURA,
+    ACCION_PAGO_GRUPO,
+    ACCION_PIN_FALLIDO,
+    ACCION_UNIR_MESAS,
+    _ip_desde_request,
+    registrar_evento,
+)
+from models.auditoria import Auditoria
 
 mesa_bp = Blueprint('mesa_bp', __name__)
 logger = logging.getLogger(__name__)
@@ -59,6 +76,7 @@ def obtener_mesas():
 
 
 @mesa_bp.route('/mesas/unir', methods=['POST'])
+@csrf_required
 def unir_mesas_route():
     datos = request.get_json() or {}
     mesa_ids = datos.get('mesa_ids')
@@ -72,6 +90,17 @@ def unir_mesas_route():
 
     try:
         resultado = unir_mesas(mesa_ids, mesa_anfitriona_id)
+        registrar_evento(
+            accion=ACCION_UNIR_MESAS,
+            entidad_tipo='grupo_mesa',
+            entidad_id=resultado.get('grupo_mesa', {}).get('id'),
+            detalle={
+                'mesa_anfitriona_id': mesa_anfitriona_id,
+                'mesa_ids': mesa_ids,
+            },
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
         return jsonify({
             "status": "success",
             "message": "Mesas unidas correctamente",
@@ -87,6 +116,7 @@ def unir_mesas_route():
 
 
 @mesa_bp.route('/mesas/<int:id>/separar', methods=['POST'])
+@csrf_required
 def separar_cuenta_mesa_route(id):
     datos = request.get_json() or {}
     etiqueta = datos.get('etiqueta')
@@ -100,6 +130,15 @@ def separar_cuenta_mesa_route(id):
 
     try:
         resultado = crear_subcuenta(id, etiqueta, lineas)
+        sub_id = resultado.get('subcuenta', {}).get('id')
+        registrar_evento(
+            accion=ACCION_CREAR_SUBCUENTA,
+            entidad_tipo='pedido',
+            entidad_id=sub_id,
+            detalle={'mesa_id': id, 'etiqueta': etiqueta, 'lineas_movidas': resultado.get('lineas_movidas')},
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
         return jsonify({
             "status": "success",
             "message": "Subcuenta creada correctamente",
@@ -114,7 +153,35 @@ def separar_cuenta_mesa_route(id):
         return jsonify({"status": "error", "message": "No se pudo separar la cuenta"}), 500
 
 
+@mesa_bp.route('/mesas/<int:id>/subcuentas/<int:sub_id>', methods=['DELETE'])
+@csrf_required
+def eliminar_subcuenta_route(id, sub_id):
+    """
+    Elimina (cancela) una subcuenta pendiente y devuelve sus líneas al pedido padre.
+    Solo funciona si la subcuenta NO ha sido pagada.
+    """
+    try:
+        resultado = eliminar_subcuenta(id, sub_id)
+        registrar_evento(
+            accion=ACCION_ELIMINAR_SUBCUENTA,
+            entidad_tipo='subcuenta',
+            entidad_id=sub_id,
+            detalle={'mesa_id': id, 'lineas_devueltas': resultado.get('lineas_devueltas')},
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
+        return jsonify(resultado), 200
+    except ComandaError as e:
+        db.session.rollback()
+        return jsonify({"status": "error", "message": e.message}), e.status
+    except Exception as e:
+        db.session.rollback()
+        logger.exception('Error al eliminar subcuenta #%s de mesa #%s: %s', sub_id, id, e)
+        return jsonify({"status": "error", "message": "No se pudo eliminar la subcuenta"}), 500
+
+
 @mesa_bp.route('/mesas/<int:id>/estado', methods=['PATCH'])
+@csrf_required
 def cambiar_estado_mesa(id):
     datos = request.get_json() or {}
     nuevo_estado = datos.get('estado')
@@ -128,14 +195,27 @@ def cambiar_estado_mesa(id):
         if nuevo_estado == 'OCUPADA':
             crear_pedido_pendiente(id, commit=False)
             mesa.estado = 'OCUPADA'
+            accion_audit = ACCION_APERTURA_MESA
 
         elif nuevo_estado == 'LIBRE':
             pedido_activo = obtener_pedido_pendiente(id)
             if pedido_activo:
                 pedido_activo.estado = 'pagado'
             mesa.estado = 'LIBRE'
+            accion_audit = ACCION_CIERRE_MESA
 
         db.session.commit()
+
+        registrar_evento(
+            accion=accion_audit,
+            entidad_tipo='mesa',
+            entidad_id=mesa.id,
+            detalle={'numero_mesa': mesa.numero_mesa, 'estado': mesa.estado},
+            ip_address=_ip_desde_request(),
+            commit=False,
+        )
+        db.session.commit()
+
         return jsonify({
             "status": "success",
             "message": f"Mesa #{mesa.numero_mesa} ahora está {mesa.estado}",
@@ -151,6 +231,7 @@ def cambiar_estado_mesa(id):
 
 
 @mesa_bp.route('/mesas/<int:id>/cantidad', methods=['POST'])
+@csrf_required
 def modificar_cantidad_articulo(id):
     datos = request.get_json() or {}
     linea_id = datos.get('linea_id')
@@ -180,16 +261,38 @@ def modificar_cantidad_articulo(id):
 
 
 @mesa_bp.route('/mesas/<int:id>/precio', methods=['POST'])
+@csrf_required
 def modificar_precio_articulo(id):
+    """
+    Modifica el precio de una línea de comanda.
+    Requiere PIN de seguridad (4 dígitos) para autorizar la operación.
+    """
     datos = request.get_json() or {}
     linea_id = datos.get('linea_id')
     producto_id = datos.get('producto_id')
     nuevo_precio = datos.get('nuevo_precio')
+    pin = datos.get('pin', '')
 
     if nuevo_precio is None:
         return jsonify({"status": "error", "message": "Parámetros insuficientes"}), 400
     if not linea_id and not producto_id:
         return jsonify({"status": "error", "message": "linea_id o producto_id requerido"}), 400
+
+    # Validar PIN de seguridad
+    pin_maestro = current_app.config.get('PIN_SEGURIDAD', '1982')
+    if str(pin) != str(pin_maestro):
+        registrar_evento(
+            accion=ACCION_PIN_FALLIDO,
+            entidad_tipo='mesa',
+            entidad_id=id,
+            detalle={'linea_id': linea_id, 'producto_id': producto_id},
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
+        return jsonify({
+            "status": "error",
+            "message": "PIN de seguridad incorrecto. Acción no autorizada.",
+        }), 403
 
     try:
         pedido = modificar_precio(
@@ -197,6 +300,14 @@ def modificar_precio_articulo(id):
             linea_id=str(linea_id) if linea_id else None,
             producto_id=int(producto_id) if producto_id else None,
             nuevo_precio=nuevo_precio,
+        )
+        registrar_evento(
+            accion=ACCION_CAMBIO_PRECIO,
+            entidad_tipo='pedido_linea',
+            entidad_id=linea_id,
+            detalle={'mesa_id': id, 'nuevo_precio': nuevo_precio},
+            ip_address=_ip_desde_request(),
+            commit=True,
         )
         return jsonify({"status": "success", "pedido": pedido.serialize()}), 200
     except ComandaError as e:
@@ -240,6 +351,7 @@ def obtener_productos_barra():
 
 @mesa_bp.route('/mesas/<int:id>/añadir', methods=['POST'])
 @mesa_bp.route('/mesas/<int:id>/agregar', methods=['POST'])
+@csrf_required
 def añadir_producto_a_mesa(id):
     datos = request.get_json() or {}
     producto_id = datos.get('producto_id')
@@ -273,6 +385,7 @@ def añadir_producto_a_mesa(id):
 
 
 @mesa_bp.route('/grupos/<int:grupo_mesa_id>/pagar', methods=['POST'])
+@csrf_required
 def pagar_grupo_route(grupo_mesa_id):
     """
     Pago directo de cuenta consolidada (mesas unidas).
@@ -283,6 +396,14 @@ def pagar_grupo_route(grupo_mesa_id):
 
     try:
         resultado = pagar_grupo_activo(grupo_mesa_id, metodo_pago=metodo_pago)
+        registrar_evento(
+            accion=ACCION_PAGO_GRUPO,
+            entidad_tipo='grupo_mesa',
+            entidad_id=grupo_mesa_id,
+            detalle={'metodo_pago': metodo_pago, 'venta_id': resultado.get('venta_id')},
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
         return jsonify(resultado), 201
     except ComandaError as e:
         return jsonify({"status": "error", "message": e.message}), e.status
@@ -293,6 +414,7 @@ def pagar_grupo_route(grupo_mesa_id):
 
 
 @mesa_bp.route('/facturas', methods=['POST'])
+@csrf_required
 def crear_factura():
     """
     Fase C.2: factura pedido padre o subcuenta (pedido_id opcional).
@@ -326,6 +448,22 @@ def crear_factura():
         db.session.add(nueva_venta)
         db.session.flush()
 
+        # Extraer usuario del JWT para registrar quién facturó
+        usuario_nombre = None
+        auth_header = request.headers.get('Authorization', '')
+        if auth_header.startswith('Bearer '):
+            try:
+                import jwt as pyjwt
+                token = auth_header.split()[1]
+                payload = pyjwt.decode(
+                    token,
+                    current_app.config['SECRET_KEY'],
+                    algorithms=['HS256'],
+                )
+                usuario_nombre = payload.get('email') or payload.get('sub') or 'desconocido'
+            except Exception:
+                pass
+
         historial = HistorialVentas(
             mesa_id=mesa.id,
             numero_mesa=mesa.numero_mesa,
@@ -334,15 +472,33 @@ def crear_factura():
             subtotal=subtotal,
             iva=iva,
             metodo_pago=metodo_pago,
+            usuario_nombre=usuario_nombre,
             articulos_json=json.dumps(articulos, ensure_ascii=False),
         )
         db.session.add(historial)
         db.session.flush()
 
         marcar_comanda_facturada(pedido, commit=False)
-        mesa_estado = aplicar_cierre_mesa_tras_factura(mesa)
+        mesa_estado = aplicar_cierre_mesa_tras_factura(mesa, pedido)
 
         db.session.commit()
+
+        registrar_evento(
+            accion=ACCION_PAGO_FACTURA,
+            entidad_tipo='pedido',
+            entidad_id=pedido.id,
+            detalle={
+                'mesa_id': mesa.id,
+                'numero_mesa': mesa.numero_mesa,
+                'total': total,
+                'metodo_pago': metodo_pago,
+                'venta_id': nueva_venta.id,
+                'pedido_tipo': pedido.tipo,
+                'mesa_estado': mesa_estado,
+            },
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
 
         return jsonify({
             "status": "success",
@@ -372,6 +528,7 @@ def obtener_reporte_diario():
 
 
 @mesa_bp.route('/reporte/cierre', methods=['POST'])
+@csrf_required
 def realizar_cierre_caja():
     try:
         reporte = calcular_reporte_jornada()
@@ -390,6 +547,21 @@ def realizar_cierre_caja():
         )
         db.session.add(nuevo_corte)
         db.session.commit()
+
+        registrar_evento(
+            accion=ACCION_CIERRE_CAJA,
+            entidad_tipo='corte_caja',
+            entidad_id=nuevo_corte.id,
+            detalle={
+                'total_ventas': reporte['total'],
+                'efectivo': reporte['efectivo'],
+                'transferencia': reporte['transferencia'],
+                'cantidad_ventas': reporte['cantidad_ventas'],
+                'inicio_jornada': reporte['inicio_jornada'],
+            },
+            ip_address=_ip_desde_request(),
+            commit=True,
+        )
 
         return jsonify({
             "status": "success",
@@ -422,15 +594,86 @@ def obtener_historial_cierres():
         return jsonify({"status": "error", "message": "No se pudo cargar el historial de cierres"}), 500
 
 
+@mesa_bp.route('/auditoria', methods=['GET'])
+def obtener_auditoria():
+    """
+    Devuelve el historial de auditoría. Solo accesible con token JWT admin.
+    Soporta paginación vía query params: ?limite=50&offset=0
+    """
+    import jwt as pyjwt
+
+    # Validar token admin
+    encabezado = request.headers.get('Authorization', '')
+    if not encabezado.startswith('Bearer '):
+        return jsonify({'error': 'Token requerido'}), 401
+    try:
+        token = encabezado.split()[1]
+        payload = pyjwt.decode(
+            token,
+            current_app.config['SECRET_KEY'],
+            algorithms=['HS256'],
+        )
+        if (payload.get('role') or '').lower() != 'admin':
+            return jsonify({'error': 'Solo administradores'}), 403
+    except Exception:
+        return jsonify({'error': 'Token inválido'}), 401
+
+    try:
+        limite = request.args.get('limite', 100, type=int)
+        offset = request.args.get('offset', 0, type=int)
+
+        total = Auditoria.query.count()
+        registros = (
+            Auditoria.query
+            .order_by(Auditoria.timestamp.desc())
+            .limit(limite)
+            .offset(offset)
+            .all()
+        )
+
+        return jsonify({
+            'total': total,
+            'limit': limite,
+            'offset': offset,
+            'registros': [r.to_dict() for r in registros],
+        }), 200
+    except Exception as e:
+        logger.exception('Error al consultar auditoría: %s', e)
+        return jsonify({'error': 'No se pudo cargar la auditoría'}), 500
+
+
 @mesa_bp.route('/historial-ventas', methods=['GET'])
 def obtener_historial_ventas():
+    """
+    Historial de ventas con paginación.
+    Query params:
+        mesa_id (int, opcional): filtrar por mesa
+        limite  (int, default 50): registros por página
+        offset  (int, default 0): desde qué registro empezar
+    Retorna: { total, limit, offset, registros: HistorialVentas[] }
+    """
     mesa_id = request.args.get('mesa_id', type=int)
+    limite = request.args.get('limite', 50, type=int)
+    offset = request.args.get('offset', 0, type=int)
+
+    # Limitar a valores razonables
+    limite = min(max(limite, 1), 200)
+    offset = max(offset, 0)
+
     try:
         query = HistorialVentas.query.order_by(HistorialVentas.fecha.desc())
         if mesa_id:
             query = query.filter_by(mesa_id=mesa_id)
-        historial = query.limit(100).all()
-        return jsonify([h.to_dict() for h in historial]), 200
+
+        total = query.count()
+        registros = query.limit(limite).offset(offset).all()
+
+        return jsonify({
+            'total': total,
+            'limit': limite,
+            'offset': offset,
+            'registros': [h.to_dict() for h in registros],
+        }), 200
     except Exception as e:
         logger.exception('Error al consultar historial de ventas: %s', e)
         return jsonify({"status": "error", "message": "No se pudo cargar el historial de ventas"}), 500

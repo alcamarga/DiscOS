@@ -92,6 +92,77 @@ body {
   pointer-events: none;
 }
 
+/* --- Fase 1 (v2) — aviso: subcuentas pendientes bloquean pago de la principal --- */
+.aviso-subcuentas-pendientes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin: 8px 0;
+  background: rgba(255, 165, 0, 0.12);
+  border: 1px solid rgba(255, 165, 0, 0.4);
+  border-radius: 12px;
+  backdrop-filter: blur(8px);
+  animation: fadeInAviso 0.3s ease-out;
+}
+
+.aviso-subcuentas-pendientes .aviso-icono {
+  font-size: 1.4rem;
+  flex-shrink: 0;
+}
+
+.aviso-subcuentas-pendientes .aviso-texto {
+  font-size: 0.85rem;
+  color: #f8fafc;
+  line-height: 1.4;
+}
+
+@keyframes fadeInAviso {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Botón de pago deshabilitado por regla de seguridad */
+.btn-pagar-directo:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(0.6);
+}
+
+/* Fase 2 — UX: toggle de visibilidad del total (oculto por defecto, revelar al click) */
+.total-toggle {
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  user-select: none;
+}
+
+.total-toggle:hover {
+  filter: brightness(1.3);
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.3);
+}
+
+.total-toggle.revelado:hover {
+  filter: brightness(1.1);
+  text-shadow: none;
+}
+
+.total-toggle::after {
+  content: ' 👁';
+  font-size: 0.7em;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.total-toggle.revelado::after {
+  content: ' 👁‍🗨';
+  opacity: 0.4;
+}
+
+.total-toggle:hover::after {
+  opacity: 1;
+}
+
 .menu-wrapper {
   min-height: 100vh;
   color: #ffffff;

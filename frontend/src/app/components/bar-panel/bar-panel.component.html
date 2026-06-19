@@ -1,0 +1,81 @@
+<div class="bar-panel" [class.alerta-activa]="alertaNuevaComanda">
+  <!-- Header -->
+  <header class="bar-header">
+    <div class="bar-header-left">
+      <h1>🍸 BAR · COMANDAS</h1>
+      <span class="bar-meta">
+        {{ mesasActivas }} mesa(s) · {{ totalItems }} ítem(s) · ${{ totalPendiente | number:'1.0-0' }}
+      </span>
+    </div>
+    <div class="bar-header-right">
+      <span class="ultima-act">Última act. {{ ultimaActualizacion }}</span>
+      <button class="btn-recargar" (click)="recargar()" [disabled]="cargando" title="Recargar">
+        ↻
+      </button>
+    </div>
+  </header>
+
+  <!-- Alerta de nueva comanda -->
+  <div class="alerta-nueva" *ngIf="alertaNuevaComanda">
+    🆕 ¡Nueva comanda recibida!
+  </div>
+
+  <!-- Loading -->
+  <div class="bar-loading" *ngIf="cargando && comandas.length === 0">
+    <div class="spinner"></div>
+    <p>Cargando comandas...</p>
+  </div>
+
+  <!-- Error -->
+  <div class="bar-error" *ngIf="error && comandas.length === 0">
+    <p>{{ error }}</p>
+    <button class="btn-recargar" (click)="recargar()">Reintentar</button>
+  </div>
+
+  <!-- Grid de comandas -->
+  <div class="comandas-grid" *ngIf="!cargando || comandas.length > 0">
+    <div
+      class="comanda-card"
+      *ngFor="let comanda of comandas"
+      [class.demorada]="esDemorada(comanda)"
+      [class.critica]="esCritica(comanda)"
+    >
+      <!-- Encabezado de la card -->
+      <div class="card-header">
+        <div class="card-mesa">
+          <span class="mesa-numero">#{{ comanda.numero_mesa }}</span>
+          <span class="mesa-tiempo" [class.rojo]="esDemorada(comanda)">
+            ⏱ {{ comanda.tiempo_formateado }}
+          </span>
+        </div>
+        <div class="card-articulos-count">
+          {{ comanda.cantidad_articulos }} ítem(s)
+        </div>
+      </div>
+
+      <!-- Lista de artículos -->
+      <div class="card-body">
+        <div
+          class="articulo-row"
+          *ngFor="let art of comanda.articulos"
+        >
+          <span class="art-cantidad">{{ art.cantidad }}×</span>
+          <span class="art-nombre">{{ art.nombre }}</span>
+        </div>
+      </div>
+
+      <!-- Footer con total -->
+      <div class="card-footer">
+        <span class="total-label">Total:</span>
+        <span class="total-valor">${{ comanda.total | number:'1.0-0' }}</span>
+      </div>
+    </div>
+
+    <!-- Estado vacío -->
+    <div class="sin-comandas" *ngIf="comandas.length === 0 && !cargando">
+      <div class="sin-icono">✅</div>
+      <h2>Todas las comandas servidas</h2>
+      <p>El bar está al día. Nuevas comandas aparecerán aquí automáticamente.</p>
+    </div>
+  </div>
+</div>

@@ -23,6 +23,37 @@
   align-items: center;
   color: white;
   font-family: sans-serif;
+
+  /* Botón flotante del Panel de Bar — visible para meseros */
+  .btn-flotante-bar {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 999;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #8a2be2, #6366f1);
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    color: white;
+    font-size: 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 20px rgba(138, 43, 226, 0.5);
+    transition: all 0.3s ease;
+    text-decoration: none;
+
+    &:hover {
+      transform: scale(1.1);
+      box-shadow: 0 6px 30px rgba(138, 43, 226, 0.7);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
 }
 
 .encabezado {
@@ -800,6 +831,34 @@
   text-decoration: underline;
 }
 
+/* 🧾 Desglose de impuestos — Fase 2 Gestión de Impuestos */
+.desglose-impuestos {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  border: 1px solid #374151;
+  font-size: 0.8rem;
+
+  .desglose-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 0;
+    color: #d1d5db;
+
+    &.total-row {
+      border-top: 1px solid #374151;
+      margin-top: 4px;
+      padding-top: 4px;
+      color: #f472b6;
+    }
+  }
+
+  .iva-valor {
+    color: #fbbf24;
+  }
+}
+
 .fila-botones-pago {
   display: flex;
   gap: 10px;
@@ -874,6 +933,43 @@
   font-size: 0.7rem;
   color: #34d399;
   font-weight: 600;
+}
+
+/* 🅧 Botón eliminar subcuenta — visible solo en tabs de subcuentas pendientes */
+.btn-eliminar-subcuenta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-left: 4px;
+  user-select: none;
+
+  &:hover {
+    background: rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+    border-color: #ef4444;
+    transform: scale(1.15);
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  &.deshabilitado {
+    opacity: 0.4;
+    pointer-events: none;
+    cursor: not-allowed;
+  }
 }
 
 .flujo-ocupada {

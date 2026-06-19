@@ -272,7 +272,13 @@ def crear_subcuenta(
 
 
 def resolver_pedido_para_factura(mesa_id: int, pedido_id: int | None) -> Pedido:
-    """Resuelve pedido a facturar: padre por mesa o subcuenta explícita."""
+    """
+    Resuelve pedido a facturar: padre por mesa o subcuenta explícita.
+
+    Fase 1 (v2):
+    - Subcuentas → se pagan libremente, sin depender del padre.
+    - Cuenta principal → solo si NO hay subcuentas pendientes asociadas.
+    """
     mesa = obtener_mesa(mesa_id)
 
     if pedido_id is not None:
@@ -283,53 +289,110 @@ def resolver_pedido_para_factura(mesa_id: int, pedido_id: int | None) -> Pedido:
             raise ComandaError('El pedido no pertenece a esta mesa', 409)
         if pedido.estado != ESTADO_PENDIENTE:
             raise ComandaError('El pedido no está pendiente de cobro', 400)
+
         if pedido.tipo == Pedido.TIPO_SUBCUENTA:
-            padre = Pedido.query.get(pedido.pedido_padre_id) if pedido.pedido_padre_id else None
-            if not padre or padre.estado != ESTADO_PENDIENTE:
-                raise ComandaError('La comanda principal no está activa', 400)
+            # Fase 1 (v2): subcuentas se pagan libremente
             return pedido
+
         if pedido.tipo in TIPOS_PADRE_PERMITIDOS:
+            _validar_sin_subcuentas_pendientes(pedido)
             return pedido
+
         raise ComandaError('Tipo de pedido no facturable', 400)
 
+    # Sin pedido_id → cuenta principal de la mesa
     pedido_padre = obtener_pedido_pendiente(mesa_id)
     if not pedido_padre:
         raise ComandaError('No hay comanda activa para facturar en esta mesa', 404)
+
+    _validar_sin_subcuentas_pendientes(pedido_padre)
     return pedido_padre
 
 
-def cuenta_mesa_totalmente_saldada(mesa_id: int) -> bool:
-    """True si no quedan líneas ni subcuentas pendientes por cobrar."""
-    from services.comanda_service import _query_pedidos_pendientes_mesa
-
-    pendientes_mesa = _query_pedidos_pendientes_mesa(mesa_id).count()
-    if pendientes_mesa == 0:
-        return True
-
-    pedido_padre = obtener_pedido_pendiente(mesa_id)
-    if not pedido_padre:
-        # Aún hay pedidos pendientes (p. ej. solo subcuentas) → no liberar mesa
-        return False
-
-    if pedido_padre.lineas_activas().count() > 0:
-        return False
-    if float(pedido_padre.total or 0) > 0.009:
-        return False
-    if listar_subcuentas_pendientes(pedido_padre.id):
-        return False
-    return True
+def _validar_sin_subcuentas_pendientes(pedido_padre: Pedido) -> None:
+    """
+    Fase 1 (v2): Lanza error si el pedido padre tiene subcuentas pendientes.
+    """
+    subcuentas = listar_subcuentas_pendientes(pedido_padre.id)
+    if subcuentas:
+        raise ComandaError(
+            'No se puede cerrar la cuenta principal mientras existan subcuentas pendientes',
+            400,
+        )
 
 
-def aplicar_cierre_mesa_tras_factura(mesa: Mesa) -> str:
-    """Libera mesa o grupo solo cuando padre y subcuentas están saldados."""
-    if not cuenta_mesa_totalmente_saldada(mesa.id):
+def aplicar_cierre_mesa_tras_factura(mesa: Mesa, pedido_facturado: Pedido) -> str:
+    """
+    Fase 1 (v2): Libera la mesa ÚNICAMENTE cuando se factura la cuenta principal
+    (individual o maestra). Las subcuentas se pagan libremente sin liberar la mesa.
+    """
+    if pedido_facturado.tipo not in (Pedido.TIPO_INDIVIDUAL, Pedido.TIPO_MAESTRA):
+        # Subcuenta pagada → la mesa sigue ocupada
         return mesa.estado
 
     if mesa.grupo_mesa_id:
         from services.grupo_mesa_service import cerrar_grupo_activo
-
         cerrar_grupo_activo(mesa.grupo_mesa_id, commit=False)
     else:
         mesa.estado = 'LIBRE'
 
     return mesa.estado
+
+
+def eliminar_subcuenta(mesa_id: int, subcuenta_id: int, *, commit: bool = True) -> dict:
+    """
+    Elimina (cancela) una subcuenta pendiente y devuelve sus líneas al pedido padre.
+    Solo funciona si la subcuenta NO ha sido pagada (estado = 'pendiente').
+
+    Retorna resumen con el pedido padre actualizado.
+    """
+    mesa = obtener_mesa(mesa_id)
+
+    subcuenta = Pedido.query.get(subcuenta_id)
+    if not subcuenta:
+        raise ComandaError('Subcuenta no encontrada', 404)
+    if subcuenta.mesa_id != mesa.id:
+        raise ComandaError('La subcuenta no pertenece a esta mesa', 409)
+    if subcuenta.tipo != Pedido.TIPO_SUBCUENTA:
+        raise ComandaError('El pedido no es una subcuenta', 400)
+    if subcuenta.estado != ESTADO_PENDIENTE:
+        raise ComandaError(
+            'No se puede eliminar una subcuenta que ya fue pagada',
+            409,
+        )
+
+    pedido_padre = subcuenta.pedido_padre
+    if not pedido_padre:
+        raise ComandaError('La subcuenta no tiene pedido padre', 409)
+
+    # Mover todas las líneas activas de vuelta al pedido padre
+    lineas_devueltas = 0
+    for linea in subcuenta.lineas_activas().all():
+        linea.pedido_id = pedido_padre.id
+        lineas_devueltas += 1
+
+    # Marcar la subcuenta como cancelada
+    subcuenta.estado = 'cancelada'
+    subcuenta.etiqueta = f'{subcuenta.etiqueta} (cancelada)'
+
+    # Recalcular totales de ambos pedidos
+    persistir_cambios_comanda(pedido_padre, commit=False)
+    persistir_cambios_comanda(subcuenta, commit=commit)
+
+    logger.info(
+        'Subcuenta #%s eliminada (mesa #%s): %s líneas devueltas al padre #%s',
+        subcuenta.id,
+        mesa.numero_mesa,
+        lineas_devueltas,
+        pedido_padre.id,
+    )
+
+    meta = metadatos_subcuentas_para_consumo(pedido_padre)
+
+    return {
+        'status': 'success',
+        'message': f'Subcuenta eliminada, {lineas_devueltas} línea(s) devuelta(s) a la cuenta principal',
+        'lineas_devueltas': lineas_devueltas,
+        'pedido_padre': pedido_padre.serialize(),
+        **meta,
+    }

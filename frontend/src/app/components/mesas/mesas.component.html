@@ -54,6 +54,10 @@
   }
 
   @if (!cargando) {
+    <!-- Botón flotante del Panel de Bar — visible para cualquier usuario autenticado -->
+    <a routerLink="/bar-panel" class="btn-flotante-bar" title="Abrir Panel de Bar">
+      🍸
+    </a>
     <div class="grid-mesas">
       @for (m of mesas; track m.id) {
         <button
@@ -121,8 +125,8 @@
           <div class="modal-titulo-grupo">
             <h2>Mesa #{{ mesaSeleccionada?.numero_mesa }}</h2>
             @if (totalPendienteMesa > 0) {
-              <span class="badge-total-pendiente">
-                Pendiente mesa: ${{ totalPendienteMesa | number }}
+              <span class="badge-total-pendiente total-toggle" (click)="toggleTotalVisibilidad()" [class.revelado]="totalVisible">
+                Pendiente mesa: {{ totalFormateado(totalPendienteMesa) }}
               </span>
             }
             @if (grupoActivo.es_grupo_activo && grupoActivo.numeros_mesas_grupo.length) {
@@ -158,7 +162,9 @@
                   (click)="seleccionarPestana('principal')">
                   Cuenta principal
                   @if (consumoActual?.pedido?.total) {
-                    <span class="tab-monto">${{ consumoActual!.pedido.total | number }}</span>
+                    <span class="tab-monto total-toggle" (click)="toggleTotalVisibilidad()" [class.revelado]="totalVisible">
+                      {{ totalFormateado(consumoActual!.pedido.total) }}
+                    </span>
                   }
                 </button>
                 @for (sub of consumoActual?.subcuentas ?? []; track sub.id) {
@@ -168,7 +174,18 @@
                     [class.activa]="pestanaActiva === sub.id"
                     (click)="seleccionarPestana(sub.id!)">
                     {{ sub.etiqueta || ('#' + sub.id) }}
-                    <span class="tab-monto">${{ sub.total | number }}</span>
+                    <span class="tab-monto total-toggle" (click)="toggleTotalVisibilidad()" [class.revelado]="totalVisible">
+                      {{ totalFormateado(sub.total) }}
+                    </span>
+                    @if (sub.estado === 'pendiente' || !sub.estado) {
+                      <span
+                        class="btn-eliminar-subcuenta"
+                        [class.deshabilitado]="cargandoEliminarSubcuenta"
+                        (click)="cargandoEliminarSubcuenta ? null : eliminarSubcuenta(sub.id!, $event)"
+                        title="Eliminar subcuenta">
+                        ✕
+                      </span>
+                    }
                   </button>
                 }
               </nav>
@@ -252,10 +269,36 @@
                   }
                 }
 
-                <div class="total-ticket">
+                <!-- Fase 1 (v2) — aviso: no se puede pagar la principal si hay subcuentas pendientes -->
+                @if (esPestanaPrincipal && tieneSubcuentasPendientes) {
+                  <div class="aviso-subcuentas-pendientes">
+                    <span class="aviso-icono">⚠️</span>
+                    <span class="aviso-texto">No se puede cerrar la cuenta principal mientras existan subcuentas pendientes. Pague las subcuentas primero.</span>
+                  </div>
+                }
+
+                <div class="total-ticket total-toggle" (click)="toggleTotalVisibilidad()" [class.revelado]="totalVisible">
                   <span>TOTAL {{ tituloPestanaActiva }}: </span>
-                  <span class="total-valor">${{ (totalCuentaReal || 0) | number }}</span>
+                  <span class="total-valor">{{ totalFormateado(totalCuentaReal) }}</span>
                 </div>
+
+                <!-- Fase 2 — Gestión de Impuestos: desglose visible cuando el total está revelado -->
+                @if (totalVisible && desgloseImpuestos) {
+                  <div class="desglose-impuestos">
+                    <div class="desglose-row">
+                      <span>Subtotal</span>
+                      <span>${{ desgloseImpuestos.subtotal | number:'1.0-0' }}</span>
+                    </div>
+                    <div class="desglose-row">
+                      <span>IVA ({{ desgloseImpuestos.tasaIva }}%)</span>
+                      <span class="iva-valor">${{ desgloseImpuestos.iva | number:'1.0-0' }}</span>
+                    </div>
+                    <div class="desglose-row total-row">
+                      <span><strong>TOTAL</strong></span>
+                      <span><strong>${{ desgloseImpuestos.totalCategoria | number:'1.0-0' }}</strong></span>
+                    </div>
+                  </div>
+                }
               </div>
 
               <div class="seccion-catalogo-expandida" [class.catalogo-bloqueado]="!puedeEditarComanda">
@@ -297,7 +340,7 @@
                     [disabled]="cargandoAccionMesa || totalCuentaReal <= 0">
                     📱 Pagar Transferencia
                   </button>-->
-                  <button class="btn-pagar-directo" (click)="pagarMesaDirecto()" [disabled]="cargandoAccionMesa">
+                  <button class="btn-pagar-directo" (click)="pagarMesaDirecto()" [disabled]="cargandoAccionMesa || !puedePagarCuentaActiva">
                     Pagar Directo
                   </button>
                 </div>

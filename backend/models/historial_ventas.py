@@ -18,6 +18,7 @@ class HistorialVentas(db.Model):
     iva = db.Column(db.Float, nullable=False)
     metodo_pago = db.Column(db.String(50), nullable=False)
     articulos_json = db.Column(db.Text, nullable=True)
+    usuario_nombre = db.Column(db.String(100), nullable=True)
     fecha = db.Column(db.DateTime, default=hora_bogota())
 
     def to_dict(self):
@@ -39,5 +40,6 @@ class HistorialVentas(db.Model):
             'iva': self.iva,
             'metodo_pago': self.metodo_pago,
             'articulos': articulos,
+            'usuario_nombre': self.usuario_nombre,
             'fecha': self.fecha.isoformat() if self.fecha else None,
         }

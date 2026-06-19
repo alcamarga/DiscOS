@@ -19,3 +19,7 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', _default_sqlite_uri())
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SECRET_KEY = os.getenv('SECRET_KEY', 'seasons-club-clave-segura-2026')
+
+    # PIN de seguridad para operaciones críticas (cambio de precios, etc.)
+    # Cambiar via: export PIN_SEGURIDAD=1234
+    PIN_SEGURIDAD = os.getenv('PIN_SEGURIDAD', '1982')

@@ -4,4 +4,6 @@ export const environment = {
   apiUrl: 'http://localhost:5000/api',
   /** Base del servidor Flask para imágenes en /static/uploads */
   serverUrl: 'http://localhost:5000',
+  /** PIN de seguridad para operaciones críticas (cambio de precios, restar productos) */
+  pinSeguridad: '1982',
 };

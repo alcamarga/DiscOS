@@ -12,6 +12,9 @@
     <button type="button" class="btn-primario" (click)="cargarHistorial()" [disabled]="cargando">
       {{ cargando ? 'Cargando...' : 'Actualizar' }}
     </button>
+    <button type="button" class="btn-primario" (click)="exportarExcel()" [disabled]="!ventas.length">
+      📥 Exportar Excel
+    </button>
     <button type="button" class="btn-primario" (click)="imprimirHistorial()" [disabled]="!ventas.length">
       Imprimir
     </button>
@@ -27,10 +30,28 @@
     <p>No hay ventas registradas{{ mesaFiltro ? ' para esta mesa' : '' }}.</p>
   </div>
 
+  <!-- Controles de paginación -->
+  <div *ngIf="!cargando && totalRegistros > 0" class="paginacion-header no-print">
+    <span class="pagina-info">{{ paginaInfo }}</span>
+    <div class="pagina-botones">
+      <button (click)="irPagina(1)" [disabled]="paginaActual <= 1 || cargandoPagina" title="Primera">⏮</button>
+      <button (click)="irPagina(paginaActual - 1)" [disabled]="paginaActual <= 1 || cargandoPagina" title="Anterior">◀</button>
+      <span class="pagina-numeros">
+        <ng-container *ngFor="let p of paginasVisibles">
+          <button *ngIf="p !== '...'" class="btn-pagina" [class.activa]="p === paginaActual"
+            (click)="irPagina(p as number)" [disabled]="cargandoPagina">{{ p }}</button>
+          <span *ngIf="p === '...'" class="pagina-ellipsis">…</span>
+        </ng-container>
+      </span>
+      <button (click)="irPagina(paginaActual + 1)" [disabled]="paginaActual >= totalPaginas || cargandoPagina" title="Siguiente">▶</button>
+      <button (click)="irPagina(totalPaginas)" [disabled]="paginaActual >= totalPaginas || cargandoPagina" title="Última">⏭</button>
+    </div>
+  </div>
+
   <div *ngIf="!cargando && ventas.length > 0" class="zona-reporte-impresion report-container">
     <div class="encabezado-reporte-impresion">
       <h2>Seasons Club — Historial de Ventas</h2>
-      <p>{{ ventas.length }} registro(s) · Total: ${{ totalVentas() | number:'1.0-0' }}</p>
+      <p>{{ totalRegistros }} registro(s) · Total: ${{ totalVentas() | number:'1.0-0' }}</p>
     </div>
 
     <div class="tabla-wrapper">

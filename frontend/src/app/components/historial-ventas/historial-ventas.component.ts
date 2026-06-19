@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Mesa, MesaService } from '../../services/mesa.service';
 import { ImpresionReporteUtil } from '../../utils/impresion-reporte.util';
+import { exportarVentasAExcel } from '../../utils/export-excel.util';
 
 export interface VentaHistorial {
   id: number;
@@ -32,7 +33,24 @@ export class HistorialVentasComponent implements OnInit {
   error: string | null = null;
   ventaExpandidaId: number | null = null;
 
+  // Paginación
+  paginaActual = 1;
+  totalRegistros = 0;
+  limite = 50;
+  cargandoPagina = false;
+
   constructor(private mesaService: MesaService) {}
+
+  get totalPaginas(): number {
+    return Math.max(1, Math.ceil(this.totalRegistros / this.limite));
+  }
+
+  get paginaInfo(): string {
+    const inicio = ((this.paginaActual - 1) * this.limite) + 1;
+    const fin = Math.min(this.paginaActual * this.limite, this.totalRegistros);
+    if (this.totalRegistros === 0) return 'Sin registros';
+    return `${inicio}–${fin} de ${this.totalRegistros}`;
+  }
 
   ngOnInit(): void {
     this.cargarMesas();
@@ -46,29 +64,48 @@ export class HistorialVentasComponent implements OnInit {
     });
   }
 
-  cargarHistorial(): void {
+  cargarHistorial(pagina?: number): void {
+    if (pagina != null) this.paginaActual = pagina;
+
     this.cargando = true;
+    this.cargandoPagina = true;
     this.error = null;
-    this.mesaService.obtenerHistorialVentas(this.mesaFiltro ?? undefined).subscribe({
+    const offset = (this.paginaActual - 1) * this.limite;
+
+    this.mesaService.obtenerHistorialVentas(
+      this.mesaFiltro ?? undefined,
+      this.limite,
+      offset,
+    ).subscribe({
       next: (data) => {
-        this.ventas = ((data as VentaHistorial[]) ?? []).map((venta) => ({
+        this.totalRegistros = data.total ?? 0;
+        this.ventas = ((data.registros as VentaHistorial[]) ?? []).map((venta) => ({
           ...venta,
-          // Español: fallback si API omite articulos | English: fallback when API omits articulos
           articulos: venta.articulos ?? [],
         }));
         this.cargando = false;
+        this.cargandoPagina = false;
       },
       error: (err) => {
         console.error('Error al cargar historial:', err);
         this.error = 'No se pudo cargar el historial de ventas.';
         this.ventas = [];
+        this.totalRegistros = 0;
         this.cargando = false;
+        this.cargandoPagina = false;
       }
     });
   }
 
+  irPagina(pagina: number): void {
+    if (pagina < 1 || pagina > this.totalPaginas || pagina === this.paginaActual) return;
+    this.ventaExpandidaId = null;
+    this.cargarHistorial(pagina);
+  }
+
   onFiltroChange(): void {
     this.ventaExpandidaId = null;
+    this.paginaActual = 1;
     this.cargarHistorial();
   }
 
@@ -97,11 +134,42 @@ export class HistorialVentasComponent implements OnInit {
     return this.ventas.reduce((sum, v) => sum + (v.total || 0), 0);
   }
 
+  exportarExcel(): void {
+    if (!this.ventas.length) {
+      alert('No hay ventas para exportar.');
+      return;
+    }
+    try {
+      exportarVentasAExcel(this.ventas, 'historial-ventas');
+    } catch (err) {
+      console.error('Error al exportar Excel:', err);
+      alert('Ocurrió un error al generar el archivo Excel.');
+    }
+  }
+
   imprimirHistorial(): void {
     if (!this.ventas.length) {
       alert('No hay ventas para imprimir.');
       return;
     }
     ImpresionReporteUtil.imprimir('historial-ventas');
+  }
+
+  /** Retorna array de páginas para el paginador (con ... para rangos grandes). */
+  get paginasVisibles(): (number | string)[] {
+    const total = this.totalPaginas;
+    const actual = this.paginaActual;
+    const resultado: (number | string)[] = [];
+    const agregar = (n: number | string) => { if (resultado[resultado.length - 1] !== n) resultado.push(n); };
+
+    agregar(1);
+    if (actual > 3) agregar('...');
+    for (let i = Math.max(2, actual - 1); i <= Math.min(total - 1, actual + 1); i++) {
+      agregar(i);
+    }
+    if (actual < total - 2) agregar('...');
+    if (total > 1) agregar(total);
+
+    return resultado;
   }
 }

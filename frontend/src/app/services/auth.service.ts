@@ -19,8 +19,8 @@ const API_URL: string = environment.apiUrl;
 export class AuthService {
   private http = inject(HttpClient);
   
-  // PIN de seguridad para operaciones críticas
-  private readonly PIN_MAESTRO = '1982';
+  // PIN de seguridad: centralizado en environments/environment.ts
+  private readonly PIN_MAESTRO = environment.pinSeguridad;
 
   public _sesion$: BehaviorSubject<SesionActiva | null> =
     new BehaviorSubject<SesionActiva | null>(this.cargarSesionGuardada());

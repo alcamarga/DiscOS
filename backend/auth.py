@@ -7,6 +7,8 @@ from flask import Blueprint, current_app, jsonify, request
 # IMPORTANTE: Cambiamos User por Usuario para que coincida con tu base de datos
 from usuario import Usuario
 from password_utils import verify_password
+from services.csrf_service import csrf_required
+from services.auditoria_service import ACCION_LOGIN, registrar_evento
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -33,6 +35,7 @@ def _generar_token(user: Usuario) -> str:
     )
 
 @auth_bp.route('/login', methods=['POST', 'OPTIONS'])
+@csrf_required
 def login():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
@@ -58,6 +61,17 @@ def login():
         'rol': user.rol
     }
 
+    registrar_evento(
+        accion=ACCION_LOGIN,
+        usuario_id=user.id,
+        usuario_email=user.email,
+        entidad_tipo='usuario',
+        entidad_id=user.id,
+        detalle={'rol': user.rol},
+        ip_address=request.remote_addr or '0.0.0.0',
+        commit=True,
+    )
+
     return jsonify({
         'access_token': token,
         'usuario': usuario_data,
@@ -66,6 +80,7 @@ def login():
     }), 200
 
 @auth_bp.route('/logout', methods=['POST', 'OPTIONS'])
+@csrf_required
 def logout():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
