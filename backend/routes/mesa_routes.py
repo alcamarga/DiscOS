@@ -32,7 +32,7 @@ from services.comanda_service import (
     obtener_mesa,
     obtener_pedido_pendiente,
 )
-from services.grupo_mesa_service import pagar_grupo_activo, unir_mesas
+from services.grupo_mesa_service import pagar_grupo_activo, unir_mesas, desunir_mesas
 from services.subcuenta_service import (
     aplicar_cierre_mesa_tras_factura,
     crear_subcuenta,
@@ -41,9 +41,9 @@ from services.subcuenta_service import (
 )
 from services.reporte_service import (
     calcular_reporte_jornada,
-    calcular_desglose_iva,
     normalizar_metodo_pago,
 )
+from services.cajon_service import abrir_cajon
 from services.csrf_service import csrf_required
 from services.auditoria_service import (
     ACCION_APERTURA_MESA,
@@ -113,6 +113,31 @@ def unir_mesas_route():
         db.session.rollback()
         logger.exception('Error al unir mesas: %s', e)
         return jsonify({"status": "error", "message": "No se pudieron unir las mesas"}), 500
+
+
+@mesa_bp.route('/mesas/desunir', methods=['POST'])
+@csrf_required
+def desunir_mesas_route():
+    """
+    Revierte la unión de mesas activas: separa items por mesa_origen_id,
+    reabre las mesas hijas y cierra el grupo.
+    """
+    datos = request.get_json() or {}
+    grupo_mesa_id = datos.get('grupo_mesa_id')
+
+    if not grupo_mesa_id:
+        return jsonify({"status": "error", "message": "grupo_mesa_id es requerido"}), 400
+
+    try:
+        resultado = desunir_mesas(int(grupo_mesa_id))
+        return jsonify(resultado), 200
+    except ComandaError as e:
+        db.session.rollback()
+        return jsonify({"status": "error", "message": e.message}), e.status
+    except Exception as e:
+        db.session.rollback()
+        logger.exception('Error al desunir grupo #%s: %s', grupo_mesa_id, e)
+        return jsonify({"status": "error", "message": "Error al separar las mesas"}), 500
 
 
 @mesa_bp.route('/mesas/<int:id>/separar', methods=['POST'])
@@ -437,7 +462,7 @@ def crear_factura():
         if total <= 0:
             return jsonify({"status": "error", "message": "El total debe ser mayor a cero"}), 400
 
-        subtotal, iva = calcular_desglose_iva(total)
+        subtotal, iva = total, 0.0
         articulos = articulos_para_factura(pedido)
 
         nueva_venta = Venta(
@@ -517,6 +542,20 @@ def crear_factura():
         logger.exception('Error al facturar mesa %s: %s', mesa_id, e)
         return jsonify({"status": "error", "message": "Error al procesar el pago"}), 500
 
+@mesa_bp.route('/abrir-cajon', methods=['POST'])
+@csrf_required
+def abrir_cajon_route():
+    """
+    Abre el cajón monedero (registradora) vía comando ESC/POS.
+    """
+    try:
+        resultado = abrir_cajon()
+        return jsonify(resultado), 200
+    except Exception as e:
+        logger.exception('Error al abrir cajón: %s', e)
+        return jsonify({"status": "error", "message": "No se pudo abrir el cajón"}), 500
+
+
 @mesa_bp.route('/reporte/diario', methods=['GET'])
 def obtener_reporte_diario():
     try:
@@ -583,7 +622,7 @@ def obtener_historial_cierres():
         resultado = []
         for corte in cortes:
             data = corte.to_dict()
-            subtotal, iva = calcular_desglose_iva(corte.total_ventas)
+            subtotal, iva = float(corte.total_ventas), 0.0
             data['total'] = round(float(corte.total_ventas), 2)
             data['subtotal'] = subtotal
             data['iva'] = iva

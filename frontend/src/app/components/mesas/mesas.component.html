@@ -37,6 +37,9 @@
           <button type="button" class="btn-modo-unir" (click)="activarModoUnir()">
             🔗 Unir mesas
           </button>
+          <button type="button" class="btn-cajon" (click)="abrirRegistradora()" title="Abrir cajón monedero">
+            🏧 Abrir Registradora
+          </button>
         } @else {
           <button type="button" class="btn-modo-unir activo" (click)="cancelarModoUnir()">
             ✕ Salir del modo unir
@@ -54,10 +57,6 @@
   }
 
   @if (!cargando) {
-    <!-- Botón flotante del Panel de Bar — visible para cualquier usuario autenticado -->
-    <a routerLink="/bar-panel" class="btn-flotante-bar" title="Abrir Panel de Bar">
-      🍸
-    </a>
     <div class="grid-mesas">
       @for (m of mesas; track m.id) {
         <button
@@ -139,6 +138,11 @@
             [ngClass]="{ 'libre': mesaSeleccionada?.estado === 'LIBRE', 'ocupada': mesaSeleccionada?.estado === 'OCUPADA' }">
             {{ mesaSeleccionada?.estado }}
           </span>
+          @if (grupoActivo.es_grupo_activo) {
+            <button type="button" class="btn-desunir" (click)="ejecutarDesunion()" [disabled]="cargandoDesunion">
+              {{ cargandoDesunion ? 'Separando...' : '🔗 Separar mesas' }}
+            </button>
+          }
           <button type="button" class="btn-cerrar-x" (click)="cerrarModal()">&times;</button>
         </div>
 
@@ -282,23 +286,7 @@
                   <span class="total-valor">{{ totalFormateado(totalCuentaReal) }}</span>
                 </div>
 
-                <!-- Fase 2 — Gestión de Impuestos: desglose visible cuando el total está revelado -->
-                @if (totalVisible && desgloseImpuestos) {
-                  <div class="desglose-impuestos">
-                    <div class="desglose-row">
-                      <span>Subtotal</span>
-                      <span>${{ desgloseImpuestos.subtotal | number:'1.0-0' }}</span>
-                    </div>
-                    <div class="desglose-row">
-                      <span>IVA ({{ desgloseImpuestos.tasaIva }}%)</span>
-                      <span class="iva-valor">${{ desgloseImpuestos.iva | number:'1.0-0' }}</span>
-                    </div>
-                    <div class="desglose-row total-row">
-                      <span><strong>TOTAL</strong></span>
-                      <span><strong>${{ desgloseImpuestos.totalCategoria | number:'1.0-0' }}</strong></span>
-                    </div>
-                  </div>
-                }
+
               </div>
 
               <div class="seccion-catalogo-expandida" [class.catalogo-bloqueado]="!puedeEditarComanda">
@@ -340,6 +328,9 @@
                     [disabled]="cargandoAccionMesa || totalCuentaReal <= 0">
                     📱 Pagar Transferencia
                   </button>-->
+                  <button type="button" class="btn-cajon-modal" (click)="abrirRegistradora()" title="Abrir cajón monedero">
+                    🏧 Abrir Registradora
+                  </button>
                   <button class="btn-pagar-directo" (click)="pagarMesaDirecto()" [disabled]="cargandoAccionMesa || !puedePagarCuentaActiva">
                     Pagar Directo
                   </button>

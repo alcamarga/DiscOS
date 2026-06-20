@@ -93,6 +93,13 @@ export class MesaService {
     return this.http.post<RespuestaUnirMesas>(`${this.apiUrl}/unir`, body);
   }
 
+  /**
+   * Revierte la unión de mesas activas: separa items, reabre mesas hijas y cierra el grupo.
+   */
+  desunirMesasApi(grupoMesaId: number): Observable<{ status: string; message: string }> {
+    return this.http.post<{ status: string; message: string }>(`${this.apiUrl}/desunir`, { grupo_mesa_id: grupoMesaId });
+  }
+
   /** Crea subcuenta moviendo líneas del pedido padre (Fase C.1). */
   separarCuentaApi(
     mesaId: number,

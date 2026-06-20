@@ -35,7 +35,8 @@ def _generar_token(user: Usuario) -> str:
     )
 
 @auth_bp.route('/login', methods=['POST', 'OPTIONS'])
-@csrf_required
+# Login exento de CSRF: primera petición del frontend, aún no hay cookie
+# CSRF exempt: first request from frontend, no cookie exists yet
 def login():
     if request.method == 'OPTIONS':
         return jsonify({}), 200

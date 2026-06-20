@@ -155,6 +155,13 @@ export class HistorialVentasComponent implements OnInit {
     ImpresionReporteUtil.imprimir('historial-ventas');
   }
 
+  /** Navega a una página manejando el type casting desde string | number */
+  irPaginaSegura(pagina: number | string): void {
+    if (typeof pagina === 'number') {
+      this.irPagina(pagina);
+    }
+  }
+
   /** Retorna array de páginas para el paginador (con ... para rangos grandes). */
   get paginasVisibles(): (number | string)[] {
     const total = this.totalPaginas;

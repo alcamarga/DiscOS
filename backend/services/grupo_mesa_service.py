@@ -123,6 +123,115 @@ def unir_mesas(mesa_ids: list[int], mesa_anfitriona_id: int, *, commit: bool = T
         'pedidos_fusionados': pedidos_fusionados,
     }
 
+def desunir_mesas(grupo_mesa_id: int, *, commit: bool = True) -> dict:
+    """
+    Revierte la unión de mesas: separa los items por mesa_origen_id,
+    reabre las mesas hijas, limpia el grupo y deja el pedido maestro como individual.
+    """
+    from services.comanda_service import persistir_cambios_comanda
+    from models.pedido_linea import PedidoLinea
+
+    grupo = GrupoMesa.query.get(grupo_mesa_id)
+    if not grupo or grupo.estado != GrupoMesa.ESTADO_ACTIVO:
+        raise ComandaError('Grupo no encontrado o inactivo', 404)
+
+    anfitriona = Mesa.query.get(grupo.mesa_anfitriona_id)
+    if not anfitriona:
+        raise ComandaError('Mesa anfitriona no encontrada', 404)
+
+    # Obtener pedido maestro activo
+    pedido_maestro = Pedido.query.filter_by(
+        grupo_mesa_id=grupo_mesa_id,
+        estado=ESTADO_PENDIENTE,
+    ).filter(Pedido.tipo.in_([Pedido.TIPO_MAESTRA, Pedido.TIPO_INDIVIDUAL])).first()
+
+    if not pedido_maestro:
+        raise ComandaError('No hay pedido activo en este grupo', 404)
+
+    # Obtener miembros activos del grupo (mesas hijas)
+    miembros = MesaGrupoMiembro.query.filter_by(
+        grupo_mesa_id=grupo_mesa_id, activo=True
+    ).all()
+
+    if not miembros:
+        # Si no hay miembros registrados pero la anfitriona tiene grupo, igual limpiamos
+        anfitriona.grupo_mesa_id = None
+        pedido_maestro.grupo_mesa_id = None
+        pedido_maestro.tipo = Pedido.TIPO_INDIVIDUAL
+        grupo.estado = GrupoMesa.ESTADO_CERRADO
+        grupo.closed_at = hora_bogota()
+        if commit:
+            db.session.commit()
+        return {
+            'status': 'success',
+            'message': 'Grupo cerrado (sin mesas hijas registradas)',
+            'mesas_reapertura': [],
+            'lineas_devueltas': 0,
+        }
+
+    mesas_reapertura = []
+    lineas_devueltas = 0
+
+    for miembro in miembros:
+        mesa_hija = Mesa.query.get(miembro.mesa_id)
+        if not mesa_hija:
+            continue
+
+        # Reabrir la mesa hija (crear pedido pendiente si no existe)
+        from services.comanda_service import crear_pedido_pendiente
+        pedido_hijo = crear_pedido_pendiente(mesa_hija.id, commit=False)
+        pedido_hijo.grupo_mesa_id = None
+
+        # Mover líneas cuyo mesa_origen_id coincida con esta mesa hija
+        lineas_a_mover = pedido_maestro.lineas_activas().filter(
+            PedidoLinea.mesa_origen_id == mesa_hija.id
+        ).all()
+
+        for linea in lineas_a_mover:
+            linea.pedido_id = pedido_hijo.id
+            lineas_devueltas += 1
+
+        # Restaurar estado y limpiar referencia al grupo
+        mesa_hija.estado = 'OCUPADA'
+        mesa_hija.grupo_mesa_id = None
+        miembro.activo = False
+
+        persistir_cambios_comanda(pedido_hijo, commit=False)
+
+        mesas_reapertura.append({
+            'mesa_id': mesa_hija.id,
+            'numero_mesa': mesa_hija.numero_mesa,
+            'lineas_asignadas': len(lineas_a_mover),
+        })
+
+    # Limpiar referencia del grupo en la anfitriona
+    anfitriona.grupo_mesa_id = None
+
+    # Reclasificar pedido maestro como individual y quitar referencia al grupo
+    pedido_maestro.tipo = Pedido.TIPO_INDIVIDUAL
+    pedido_maestro.grupo_mesa_id = None
+
+    # Cerrar el grupo
+    grupo.estado = GrupoMesa.ESTADO_CERRADO
+    grupo.closed_at = hora_bogota()
+
+    persistir_cambios_comanda(pedido_maestro, commit=commit)
+
+    logger.info(
+        'Grupo #%s desunido: %s mesas reabiertas, %s lineas devueltas',
+        grupo_mesa_id,
+        len(mesas_reapertura),
+        lineas_devueltas,
+    )
+
+    return {
+        'status': 'success',
+        'message': f'Grupo desunido: {len(mesas_reapertura)} mesa(s) separada(s), {lineas_devueltas} línea(s) devuelta(s)',
+        'mesas_reapertura': mesas_reapertura,
+        'lineas_devueltas': lineas_devueltas,
+    }
+
+
 def metadatos_grupo_para_mesa(mesa: Mesa) -> dict:
     if not mesa.grupo_mesa_id:
         return {'grupo_mesa_id': None, 'mesas_del_grupo': [], 'es_grupo_activo': False}

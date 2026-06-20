@@ -10,13 +10,13 @@
  */
 
 import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventarioService } from '../../services/inventario.service';
 import { ToastNotificationService } from '../../services/toast-notification.service';
 import { MesaService } from '../../services/mesa.service';
+import { CajonService } from '../../services/cajon.service';
 import {
   ArticuloLineaMesa,
   ConsumoGrupoMeta,
@@ -32,14 +32,13 @@ import { FacturaPrintComponent } from '../factura-print/factura-print.component'
 import { PagoComponent, ConfirmacionPagoEfectivo } from '../pago/pago.component';
 import { Producto, ProductoAlertaStock } from '../../models/producto.model';
 import { AuthService } from '../../services/auth.service';
-import { ImpuestosService } from '../../services/impuestos.service';
 
 type ModoMapa = 'normal' | 'unir';
 
 @Component({
   selector: 'app-mesas',
   standalone: true,
-  imports: [CommonModule, FormsModule, FacturaPrintComponent, PagoComponent, RouterLink],
+  imports: [CommonModule, FormsModule, FacturaPrintComponent, PagoComponent],
   templateUrl: './mesas.component.html',
   styleUrls: ['./mesas.component.scss']
 })
@@ -88,19 +87,19 @@ export class MesasComponent implements OnInit, OnDestroy {
   /** Evita que el polling pise una mutación POST en curso. */
   private mutacionCuentaEnCurso = false;
   cargandoEliminarSubcuenta = false;
+  cargandoDesunion = false;
 
   // Español: detección manual tras unir mesas | English: manual CD after merge
   private readonly cdr = inject(ChangeDetectorRef);
 
-  private impuestosSrv = inject(ImpuestosService);
-  /** Tasa de IVA desde API: 0 = impuestos desactivados por configuración */
-  private tasaIva = 0;
+
 
   constructor(
     private mesaSrv: MesaService,
     public inventarioService: InventarioService,
     private toastNotification: ToastNotificationService,
     private authSrv: AuthService,
+    private cajonSrv: CajonService,
   ) { }
 
   get enModoUnir(): boolean {
@@ -196,14 +195,7 @@ export class MesasComponent implements OnInit, OnDestroy {
     return this.alertasBajoStock.length;
   }
 
-  /** Fase 2 — Gestión de Impuestos: Desglose de impuestos calculado desde la cuenta activa. */
-  get desgloseImpuestos(): { subtotal: number; iva: number; totalCategoria: number; tasaIva: number } | null {
-    if (this.totalCuentaReal <= 0 || this.tasaIva <= 0) return null;
-    const factor = 1 + this.tasaIva / 100;
-    const subtotal = Math.round((this.totalCuentaReal / factor) * 100) / 100;
-    const iva = Math.round((this.totalCuentaReal - subtotal) * 100) / 100;
-    return { subtotal, iva, totalCategoria: this.totalCuentaReal, tasaIva: this.tasaIva };
-  }
+
 
   /** Fase 2 — UX: Alterna visibilidad del total de la cuenta activa. */
   toggleTotalVisibilidad(): void {
@@ -232,7 +224,7 @@ export class MesasComponent implements OnInit, OnDestroy {
   /**
    * Fase 2 — UX: Oculta el total automáticamente al perder foco (cambio de pestaña/ventana).
    */
-  @HostListener('document:visibilitychange', ['$event'])
+  @HostListener('document:visibilitychange')
   @HostListener('window:blur')
   onVisibilityChange(): void {
     if (document.hidden && this.totalVisible) {
@@ -256,25 +248,13 @@ export class MesasComponent implements OnInit, OnDestroy {
     this.cargarMesas();
     this.cargarMenuBarra();
     this.cargarAlertasBajoStock();
-    this.cargarTasaIva();
     this.subCatalogo = this.inventarioService.productosChanged$.subscribe(() => {
       this.sincronizarMenuBarra();
       this.cargarAlertasBajoStock();
     });
   }
 
-  /** Fase 2 — Gestión de Impuestos: carga tasa IVA desde API. Si no hay activos, tasa=0 (sin desglose). */
-  private cargarTasaIva(): void {
-    this.impuestosSrv.listar().subscribe({
-      next: (res) => {
-        const iva = (res.impuestos ?? []).find((i) => i.nombre.toLowerCase() === 'iva' && i.activo);
-        this.tasaIva = (iva && iva.tasa > 0) ? iva.tasa : 0;
-      },
-      error: () => {
-        this.tasaIva = 0;  // Sin conexión → 0 = ocultar desglose
-      },
-    });
-  }
+
 
   ngOnDestroy(): void {
     this.subCatalogo?.unsubscribe();
@@ -891,6 +871,11 @@ export class MesasComponent implements OnInit, OnDestroy {
   }
 
   imprimirFactura(datosFactura: { pedido: { articulos: ArticuloLineaMesa[]; total: number } }): void {
+    // Abrir cajón automáticamente al imprimir factura
+    this.cajonSrv.abrirCajon().subscribe({
+      error: (err) => console.error('Error al abrir cajón automático:', err),
+    });
+
     try {
       if (!datosFactura?.pedido) {
         console.error('Datos de factura inválidos:', datosFactura);
@@ -899,8 +884,6 @@ export class MesasComponent implements OnInit, OnDestroy {
       }
 
       const total = Number(datosFactura.pedido.total) || 0;
-      const subtotal = total / 1.19;
-      const iva = total - subtotal;
       const fmt = (n: number) => Math.round(n).toLocaleString('es-CO');
       const articulos = datosFactura.pedido.articulos ?? [];
       const ventanaImpresion = window.open('', '_blank', 'width=300,height=500');
@@ -931,8 +914,6 @@ export class MesasComponent implements OnInit, OnDestroy {
             `).join('')}
           </table>
           <div class="total-section">
-            <div class="row"><span>Subtotal:</span><span>$${fmt(subtotal)}</span></div>
-            <div class="row"><span>IVA (19%):</span><span>$${fmt(iva)}</span></div>
             <div class="row total-final"><span>TOTAL:</span><span>$${fmt(total)}</span></div>
           </div>
           <script>setTimeout(() => { window.print(); window.close(); }, 500);</script>
@@ -954,6 +935,29 @@ export class MesasComponent implements OnInit, OnDestroy {
     );
   }
 
+  /**
+   * Abre el cajón monedero (registradora) vía el backend.
+   */
+  abrirRegistradora(): void {
+    this.cajonSrv.abrirCajon().subscribe({
+      next: () => {
+        this.toastNotification.mostrar({
+          titulo: 'Cajón abierto',
+          subtitulo: 'Registradora lista para operar',
+          tipo: 'info',
+        });
+      },
+      error: (err) => {
+        console.error('Error al abrir cajón:', err);
+        this.toastNotification.mostrar({
+          titulo: 'Error',
+          subtitulo: 'No se pudo abrir el cajón monedero',
+          tipo: 'warning',
+        });
+      },
+    });
+  }
+
   cerrarModal(): void {
     this.detenerPollingCuentaMesa();
     this.subCuentaMesa?.unsubscribe();
@@ -968,6 +972,54 @@ export class MesasComponent implements OnInit, OnDestroy {
       this.totalVisibleTimeout = null;
     }
   }
+  /**
+   * Revierte la unión de mesas activas: separa items, reabre mesas hijas y cierra el grupo.
+   */
+  ejecutarDesunion(): void {
+    if (!this.mesaSeleccionada || this.cargandoDesunion) return;
+
+    const grupoMesaId =
+      this.mesaSeleccionada.grupo_mesa_id ??
+      this.grupoActivo.grupo_mesa_id ??
+      null;
+
+    if (!grupoMesaId) {
+      this.toastNotification.mostrar({
+        titulo: 'Sin grupo activo',
+        subtitulo: 'Esta mesa no pertenece a un grupo.',
+        tipo: 'warning',
+      });
+      return;
+    }
+
+    if (!confirm(`¿Separar las mesas de este grupo? Los productos volverán a su mesa de origen.`)) {
+      return;
+    }
+
+    this.cargandoDesunion = true;
+    this.mesaSrv.desunirMesasApi(grupoMesaId).subscribe({
+      next: (res) => {
+        this.cargandoDesunion = false;
+        this.toastNotification.mostrar({
+          titulo: 'Mesas separadas',
+          subtitulo: res.message || 'Grupo desunido correctamente',
+          tipo: 'info',
+        });
+        this.cerrarModal();
+        this.cargarMesas();
+      },
+      error: (err) => {
+        this.cargandoDesunion = false;
+        const msg = err?.error?.message ?? 'No se pudieron separar las mesas';
+        this.toastNotification.mostrar({
+          titulo: 'Error',
+          subtitulo: msg,
+          tipo: 'warning',
+        });
+      },
+    });
+  }
+
   pagarMesaDirecto(): void {
     if (!this.mesaSeleccionada || this.totalCuentaReal <= 0) {
       this.toastNotification.mostrar({

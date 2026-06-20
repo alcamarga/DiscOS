@@ -25,8 +25,10 @@ describe('MesaService', () => {
     const lineaId = '550e8400-e29b-41d4-a716-446655440000';
     const nuevoPrecio = 25000;
 
-    it('debe enviar POST con linea_id y nuevo_precio al endpoint /precio', () => {
-      service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio).subscribe();
+    const pin = '1982';
+
+    it('debe enviar POST con linea_id, nuevo_precio y pin al endpoint /precio', () => {
+      service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio, pin).subscribe();
 
       const req = httpMock.expectOne(
         `${environment.apiUrl}/mesas/${mesaId}/precio`,
@@ -35,6 +37,7 @@ describe('MesaService', () => {
       expect(req.request.body).toEqual({
         linea_id: lineaId,
         nuevo_precio: nuevoPrecio,
+        pin: pin,
       });
       req.flush({});
     });
@@ -43,7 +46,7 @@ describe('MesaService', () => {
       const mockResponse = { status: 'success', pedido: { total: nuevoPrecio } };
 
       const respuestaPromise = new Promise<unknown>((resolve) => {
-        service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio).subscribe(resolve);
+        service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio, pin).subscribe(resolve);
       });
 
       const req = httpMock.expectOne(
@@ -52,6 +55,7 @@ describe('MesaService', () => {
       expect(req.request.body).toEqual({
         linea_id: lineaId,
         nuevo_precio: nuevoPrecio,
+        pin: pin,
       });
       req.flush(mockResponse);
 
@@ -65,7 +69,7 @@ describe('MesaService', () => {
       const otroPrecio = 18000;
 
       service
-        .modificarPrecioMesa(otroMesaId, otroLineaId, otroPrecio)
+        .modificarPrecioMesa(otroMesaId, otroLineaId, otroPrecio, pin)
         .subscribe();
 
       const req = httpMock.expectOne((r) =>
@@ -75,6 +79,7 @@ describe('MesaService', () => {
       expect(req.request.body).toEqual({
         linea_id: otroLineaId,
         nuevo_precio: otroPrecio,
+        pin: pin,
       });
       req.flush({});
     });
@@ -84,7 +89,7 @@ describe('MesaService', () => {
       const errorStatus = 500;
 
       const testPromise = new Promise<void>((resolve, reject) => {
-        service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio).subscribe({
+        service.modificarPrecioMesa(mesaId, lineaId, nuevoPrecio, pin).subscribe({
           error: (err) => {
             expect(err.status).toBe(errorStatus);
             resolve();

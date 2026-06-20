@@ -15,10 +15,7 @@
 
     <div class="footer" *ngIf="factura?.pedido">
         <hr>
-        <p>Subtotal: {{ factura.pedido.total | currency }}</p>
-        <p>IVA (19%): {{ (factura.pedido.total * 0.19) | currency }}</p>
-        <hr>
-        <p><strong>TOTAL: {{ (factura.pedido.total * 1.19) | currency }}</strong></p>
+        <p><strong>TOTAL: {{ factura.pedido.total | currency }}</strong></p>
         <p>¡Gracias por su visita!</p>
     </div>
 </div>

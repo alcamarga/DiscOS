@@ -323,18 +323,40 @@ def _validar_sin_subcuentas_pendientes(pedido_padre: Pedido) -> None:
 
 def aplicar_cierre_mesa_tras_factura(mesa: Mesa, pedido_facturado: Pedido) -> str:
     """
-    Fase 1 (v2): Libera la mesa ÚNICAMENTE cuando se factura la cuenta principal
-    (individual o maestra). Las subcuentas se pagan libremente sin liberar la mesa.
-    """
-    if pedido_facturado.tipo not in (Pedido.TIPO_INDIVIDUAL, Pedido.TIPO_MAESTRA):
-        # Subcuenta pagada → la mesa sigue ocupada
-        return mesa.estado
+    Libera la mesa cuando se completa el pago de TODOS los items pendientes,
+    ya sea pagando la cuenta principal o la última subcuenta.
 
-    if mesa.grupo_mesa_id:
-        from services.grupo_mesa_service import cerrar_grupo_activo
-        cerrar_grupo_activo(mesa.grupo_mesa_id, commit=False)
-    else:
-        mesa.estado = 'LIBRE'
+    - Si se paga la cuenta principal (individual/maestra): libera la mesa.
+    - Si se paga una subcuenta: verifica si quedan items pendientes en el
+      padre o en otras subcuentas. Si no queda nada, libera la mesa.
+    """
+    # Determinar el pedido padre para verificar si quedan pendientes
+    pedido_padre = (
+        pedido_facturado.pedido_padre
+        if pedido_facturado.tipo == Pedido.TIPO_SUBCUENTA
+        else pedido_facturado
+    )
+
+    # Verificar si quedan líneas activas en el padre
+    lineas_padre = pedido_padre.lineas_activas().count() if pedido_padre else 0
+
+    # Verificar subcuentas pendientes (excluyendo la que se acaba de pagar)
+    otras_subcuentas = 0
+    if pedido_padre and pedido_facturado.tipo == Pedido.TIPO_SUBCUENTA:
+        otras_subcuentas = Pedido.query.filter(
+            Pedido.pedido_padre_id == pedido_padre.id,
+            Pedido.estado == ESTADO_PENDIENTE,
+            Pedido.tipo == Pedido.TIPO_SUBCUENTA,
+            Pedido.id != pedido_facturado.id,
+        ).count()
+
+    # Si no queda nada por pagar → liberar la mesa
+    if lineas_padre == 0 and otras_subcuentas == 0:
+        if mesa.grupo_mesa_id:
+            from services.grupo_mesa_service import cerrar_grupo_activo
+            cerrar_grupo_activo(mesa.grupo_mesa_id, commit=False)
+        else:
+            mesa.estado = 'LIBRE'
 
     return mesa.estado
 

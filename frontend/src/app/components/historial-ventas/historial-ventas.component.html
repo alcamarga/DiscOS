@@ -39,7 +39,7 @@
       <span class="pagina-numeros">
         <ng-container *ngFor="let p of paginasVisibles">
           <button *ngIf="p !== '...'" class="btn-pagina" [class.activa]="p === paginaActual"
-            (click)="irPagina(p as number)" [disabled]="cargandoPagina">{{ p }}</button>
+            (click)="irPaginaSegura(p)" [disabled]="cargandoPagina">{{ p }}</button>
           <span *ngIf="p === '...'" class="pagina-ellipsis">…</span>
         </ng-container>
       </span>

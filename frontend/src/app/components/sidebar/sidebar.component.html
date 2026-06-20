@@ -7,13 +7,10 @@
       <button class="close-btn" (click)="cerrar()">×</button>
     </div>
     <ul class="nav-links">
-      <li><a routerLink="/bar-panel" (click)="cerrar()">🍸 Panel de Bar</a></li>
       <li><a routerLink="/mesas" (click)="cerrar()">🪑 Mesas</a></li>
       <li><a routerLink="/inventario" (click)="cerrar()">📦 Inventario</a></li>
       <li><a routerLink="/historial-ventas" (click)="cerrar()">📊 Historial de Ventas</a></li>
       <li><a routerLink="/cierre-caja" (click)="cerrar()">💵 Cierres de Caja</a></li>
-      <li><a (click)="validarAcceso('impuestos', 'Impuestos')">💰 Gestión de Impuestos</a></li>
-      <li><a (click)="validarAcceso('auditoria', 'Auditoría')">📋 Auditoría de Seguridad</a></li>
       <li><a (click)="validarAccesoUsuarios()">👤 Control de Usuarios</a></li>
     </ul>
   </nav>
